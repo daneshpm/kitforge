@@ -1,0 +1,16 @@
+{
+  "name": "KitForge — Browser Utility Suite",
+  "short_name": "KitForge",
+  "description": "Privacy-first browser utility platform for images, PDFs, developer tools, data, text, and more.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

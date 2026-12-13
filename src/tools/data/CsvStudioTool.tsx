@@ -13,74 +13,135 @@ Ada Lovelace,Engineering,Principal Engineer,185000,London
 Alan Turing,Research,Lead Scientist,,Cambridge
 Margaret Hamilton,Engineering,Director,210000,Boston`;
 
+type Table = { headers: string[]; body: string[][]; delimiter: string };
+
+function parseCsv(text: string): Table {
+  const clean = text.replace(/^\uFEFF/, '');
+  const res = Papa.parse<string[]>(clean, { skipEmptyLines: 'greedy', delimitersToGuess: [',', '\t', ';', '|'] });
+  const rows = res.data;
+  const headers = (rows[0] ?? []).map((h) => String(h ?? ''));
+  const width = Math.max(headers.length, ...rows.slice(1).map((r) => r.length));
+  while (headers.length < width) headers.push(`column_${headers.length + 1}`);
+  const body = rows.slice(1).map((r) => {
+    const out = r.map((c) => String(c ?? ''));
+    while (out.length < width) out.push('');
+    return out;
+  });
+  return { headers, body, delimiter: res.meta.delimiter || ',' };
+}
+
+function uniqueHeaders(headers: string[]): string[] {
+  const seen = new Map<string, number>();
+  return headers.map((h, i) => {
+    const base = h.trim() || `column_${i + 1}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return n === 0 ? base : `${base}_${n + 1}`;
+  });
+}
+
 export default function CsvStudioTool() {
   const { recordProcessedFile } = useApp();
-  const [rawCsv, setRawCsv] = useState(SAMPLE_CSV);
+  const [table, setTable] = useState<Table>(() => parseCsv(SAMPLE_CSV));
   const [filter, setFilter] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const parsed = useMemo(() => {
-    const res = Papa.parse<string[]>(rawCsv.trim(), { skipEmptyLines: true });
-    const rows = res.data;
-    const headers = rows[0] ?? [];
-    const body = rows.slice(1);
-    return { headers, body };
-  }, [rawCsv]);
+  const parsed = table;
+  const toCsv = (t: Table = table) =>
+    Papa.unparse([t.headers, ...t.body], { delimiter: t.delimiter === '\t' ? '\t' : t.delimiter || ',' });
 
-  const missingStats = useMemo(() => {
-    const counts: Record<string, number> = {};
-    parsed.headers.forEach((h, colIdx) => {
-      counts[h] = parsed.body.filter((r) => !r[colIdx] || r[colIdx].trim() === '').length;
-    });
-    return counts;
-  }, [parsed]);
+  const missingStats = useMemo(
+    () =>
+      parsed.headers.map((h, colIdx) => ({
+        col: h || `column_${colIdx + 1}`,
+        missing: parsed.body.filter((r) => !r[colIdx] || r[colIdx].trim() === '').length,
+      })),
+    [parsed]
+  );
 
   const filteredRows = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    if (!q) return parsed.body;
-    return parsed.body.filter((row) => row.some((cell) => cell?.toLowerCase().includes(q)));
+    const all = parsed.body.map((row, index) => ({ row, index }));
+    if (!q) return all;
+    return all.filter(({ row }) => row.some((cell) => cell.toLowerCase().includes(q)));
   }, [parsed.body, filter]);
 
-  useStagedFiles(async (files) => {
-    if (files[0]) {
-      setRawCsv(await readFileAsText(files[0]));
-      recordProcessedFile(files[0], 'csv-studio');
+  const loadFile = async (file: File) => {
+    try {
+      const text = await readFileAsText(file);
+      const t = parseCsv(text);
+      if (t.headers.length === 0) {
+        setError(`"${file.name}" contains no CSV data.`);
+        return;
+      }
+      setError(null);
+      setStatusMsg(`Loaded ${file.name}: ${t.body.length} rows.`);
+      setFilter('');
+      setTable(t);
+      recordProcessedFile(file, 'csv-studio');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to read file.');
     }
+  };
+
+  useStagedFiles(async (files) => {
+    if (files[0]) await loadFile(files[0]);
   });
 
   const trimWhitespace = () => {
-    const cleaned = [
-      parsed.headers.map((h) => h.trim()),
-      ...parsed.body.map((r) => r.map((c) => (c ?? '').trim())),
-    ];
-    setRawCsv(Papa.unparse(cleaned));
+    setTable({
+      ...table,
+      headers: table.headers.map((h) => h.trim()),
+      body: table.body.map((r) => r.map((c) => c.trim())),
+    });
     setStatusMsg('Trimmed leading/trailing whitespace across all cells.');
   };
 
   const removeDuplicates = () => {
     const seen = new Set<string>();
     const unique: string[][] = [];
-    for (const row of parsed.body) {
+    for (const row of table.body) {
       const key = JSON.stringify(row);
       if (!seen.has(key)) {
         seen.add(key);
         unique.push(row);
       }
     }
-    const removed = parsed.body.length - unique.length;
-    setRawCsv(Papa.unparse([parsed.headers, ...unique]));
+    const removed = table.body.length - unique.length;
+    setTable({ ...table, body: unique });
     setStatusMsg(`Removed ${removed} duplicate row${removed === 1 ? '' : 's'}.`);
   };
 
+  const removeEmptyRows = () => {
+    const kept = table.body.filter((r) => r.some((c) => c.trim() !== ''));
+    const removed = table.body.length - kept.length;
+    setTable({ ...table, body: kept });
+    setStatusMsg(`Removed ${removed} empty row${removed === 1 ? '' : 's'}.`);
+  };
+
+  const deleteRow = (rowIdx: number) => {
+    setTable({ ...table, body: table.body.filter((_, i) => i !== rowIdx) });
+  };
+
   const updateCell = (rowIdx: number, colIdx: number, val: string) => {
-    const nextBody = parsed.body.map((r, i) => (i === rowIdx ? r.map((c, j) => (j === colIdx ? val : c)) : r));
-    setRawCsv(Papa.unparse([parsed.headers, ...nextBody]));
+    setTable((t) => ({
+      ...t,
+      body: t.body.map((r, i) => (i === rowIdx ? r.map((c, j) => (j === colIdx ? val : c)) : r)),
+    }));
+  };
+
+  const exportCsv = () => {
+    if (parsed.headers.length === 0) return;
+    downloadText(toCsv(), 'cleaned-data.csv', 'text/csv;charset=utf-8');
   };
 
   const exportJson = () => {
+    if (parsed.headers.length === 0) return;
+    const heads = uniqueHeaders(parsed.headers);
     const objects = parsed.body.map((row) => {
       const obj: Record<string, string> = {};
-      parsed.headers.forEach((h, i) => (obj[h] = row[i] ?? ''));
+      heads.forEach((h, i) => (obj[h] = row[i] ?? ''));
       return obj;
     });
     downloadText(JSON.stringify(objects, null, 2), 'data.json', 'application/json');
@@ -93,10 +154,7 @@ export default function CsvStudioTool() {
         accept=".csv,.tsv,text/csv"
         acceptedExtensions={['.csv', '.tsv']}
         onFiles={async (files) => {
-          if (files[0]) {
-            setRawCsv(await readFileAsText(files[0]));
-            recordProcessedFile(files[0], 'csv-studio');
-          }
+          if (files[0]) await loadFile(files[0]);
         }}
         label="Drop a CSV/TSV file or edit the sample dataset below"
       />
@@ -130,12 +188,19 @@ export default function CsvStudioTool() {
             <Eraser className="h-3.5 w-3.5" />
             Remove Duplicates
           </button>
+          <button
+            type="button"
+            onClick={removeEmptyRows}
+            className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+          >
+            Remove Empty Rows
+          </button>
         </div>
 
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={() => downloadText(rawCsv, 'cleaned-data.csv', 'text/csv')}
+            onClick={exportCsv}
             className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
           >
             <Download className="h-3.5 w-3.5" />
@@ -151,6 +216,7 @@ export default function CsvStudioTool() {
         </div>
       </div>
 
+      {error && <p className="text-xs text-red-600">{error}</p>}
       {statusMsg && (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
           {statusMsg}
@@ -162,10 +228,10 @@ export default function CsvStudioTool() {
         <span className="rounded-md bg-zinc-100 px-2.5 py-1 font-medium dark:bg-zinc-800">
           {parsed.body.length} rows × {parsed.headers.length} columns
         </span>
-        {Object.entries(missingStats).map(([col, missing]) =>
+        {missingStats.map(({ col, missing }, i) =>
           missing > 0 ? (
             <span
-              key={col}
+              key={i}
               className="rounded-md bg-amber-100 px-2.5 py-1 font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
             >
               {col}: {missing} missing
@@ -180,6 +246,7 @@ export default function CsvStudioTool() {
           <thead>
             <tr className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/90">
               <th className="w-10 px-3 py-2 font-mono text-zinc-400">#</th>
+              <th className="w-8 px-1 py-2" />
               {parsed.headers.map((h, idx) => (
                 <th key={idx} className="px-3 py-2 font-semibold text-zinc-700 dark:text-zinc-200">
                   {h}
@@ -188,9 +255,19 @@ export default function CsvStudioTool() {
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
-            {filteredRows.slice(0, 200).map((row, rIdx) => (
+            {filteredRows.slice(0, 200).map(({ row, index: rIdx }) => (
               <tr key={rIdx} className="hover:bg-zinc-50/70 dark:hover:bg-zinc-800/40">
                 <td className="px-3 py-1.5 font-mono text-zinc-400">{rIdx + 1}</td>
+                <td className="px-1">
+                  <button
+                    type="button"
+                    onClick={() => deleteRow(rIdx)}
+                    aria-label={`Delete row ${rIdx + 1}`}
+                    className="rounded px-1 text-zinc-400 hover:text-red-600"
+                  >
+                    ×
+                  </button>
+                </td>
                 {parsed.headers.map((_, cIdx) => (
                   <td key={cIdx} className="p-1">
                     <input
@@ -205,6 +282,15 @@ export default function CsvStudioTool() {
             ))}
           </tbody>
         </table>
+        {parsed.headers.length === 0 && <p className="p-4 text-xs text-zinc-500">No data loaded.</p>}
+        {parsed.headers.length > 0 && filteredRows.length === 0 && (
+          <p className="p-4 text-xs text-zinc-500">{filter ? 'No rows match the filter.' : 'No data rows.'}</p>
+        )}
+        {filteredRows.length > 200 && (
+          <p className="border-t border-zinc-100 p-2 text-[11px] text-zinc-500 dark:border-zinc-800">
+            Showing the first 200 of {filteredRows.length} rows. Exports include all rows.
+          </p>
+        )}
       </div>
     </div>
   );

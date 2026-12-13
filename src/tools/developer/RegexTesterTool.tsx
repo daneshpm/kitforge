@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { RegexMatch, RegexRequest, RegexResponse } from './regexWorker';
 
 const PRESETS = [
   { label: 'Email', pattern: '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}' },
@@ -7,6 +8,18 @@ const PRESETS = [
   { label: 'Hex Color', pattern: '#(?:[0-9a-fA-F]{3}){1,2}\\b' },
 ];
 
+const MAX_MATCHES = 2000;
+const TIMEOUT_MS = 2000;
+const TIMEOUT_MESSAGE =
+  'Pattern too slow (catastrophic backtracking): matching was stopped after 2 seconds. Simplify nested quantifiers such as (a+)+.';
+
+interface Analysis {
+  matches: RegexMatch[];
+  error: string | null;
+  segments: { text: string; match: boolean }[];
+  truncated: boolean;
+}
+
 export default function RegexTesterTool() {
   const [pattern, setPattern] = useState('\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b');
   const [flags, setFlags] = useState('g');
@@ -14,40 +27,50 @@ export default function RegexTesterTool() {
     'Contact support@kitforge.local or dev-team@example.org for details. Invalid: user@domain'
   );
 
-  const analysis = useMemo(() => {
-    if (!pattern) return { matches: [], error: null, segments: [{ text: testText, match: false }] };
-    try {
-      const safeFlags = flags.includes('g') ? flags : `${flags}g`;
-      const regex = new RegExp(pattern, safeFlags);
-      const matches: { value: string; index: number; groups: string[] }[] = [];
-      const segments: { text: string; match: boolean }[] = [];
+  const [workerResult, setAnalysis] = useState<Analysis>({
+    matches: [],
+    error: null,
+    segments: [{ text: testText, match: false }],
+    truncated: false,
+  });
+  const [running, setRunning] = useState(false);
+  const analysis: Analysis = pattern
+    ? workerResult
+    : { matches: [], error: null, segments: [{ text: testText, match: false }], truncated: false };
 
-      let lastIdx = 0;
-      let m: RegExpExecArray | null;
-      while ((m = regex.exec(testText)) !== null) {
-        if (m[0] === '') {
-          regex.lastIndex++;
-          continue;
-        }
-        if (m.index > lastIdx) {
-          segments.push({ text: testText.slice(lastIdx, m.index), match: false });
-        }
-        segments.push({ text: m[0], match: true });
-        matches.push({ value: m[0], index: m.index, groups: m.slice(1) });
-        lastIdx = m.index + m[0].length;
-        if (!flags.includes('g')) break;
-      }
-      if (lastIdx < testText.length) {
-        segments.push({ text: testText.slice(lastIdx), match: false });
-      }
-      return { matches, error: null, segments };
-    } catch (err) {
-      return {
-        matches: [],
-        error: err instanceof Error ? err.message : 'Invalid regular expression',
-        segments: [{ text: testText, match: false }],
+  useEffect(() => {
+    if (!pattern) return;
+    const plain = [{ text: testText, match: false }];
+    let worker: Worker | null = null;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const start = setTimeout(() => {
+      setRunning(true);
+      worker = new Worker(new URL('./regexWorker.ts', import.meta.url), { type: 'module' });
+      const finish = (next: Analysis) => {
+        clearTimeout(timeout);
+        worker?.terminate();
+        worker = null;
+        setRunning(false);
+        setAnalysis(next);
       };
-    }
+      timeout = setTimeout(
+        () => finish({ matches: [], error: TIMEOUT_MESSAGE, segments: plain, truncated: false }),
+        TIMEOUT_MS
+      );
+      worker.onmessage = (ev: MessageEvent<RegexResponse>) => {
+        const r = ev.data;
+        if (r.ok) finish({ matches: r.matches, error: null, segments: r.segments, truncated: r.truncated });
+        else finish({ matches: [], error: r.error, segments: plain, truncated: false });
+      };
+      worker.onerror = () =>
+        finish({ matches: [], error: 'The regex worker failed to run.', segments: plain, truncated: false });
+      worker.postMessage({ id: 0, pattern, flags, text: testText, maxMatches: MAX_MATCHES } satisfies RegexRequest);
+    }, 150);
+    return () => {
+      clearTimeout(start);
+      clearTimeout(timeout);
+      worker?.terminate();
+    };
   }, [pattern, flags, testText]);
 
   return (
@@ -102,7 +125,7 @@ export default function RegexTesterTool() {
 
         <div className="space-y-1.5">
           <label className="text-xs font-medium text-zinc-500">
-            Highlighted Matches ({analysis.matches.length})
+            Highlighted Matches ({running ? 'running…' : analysis.matches.length})
           </label>
           <div className="min-h-[220px] whitespace-pre-wrap rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 font-mono text-xs leading-relaxed dark:border-zinc-800 dark:bg-zinc-900/60">
             {analysis.segments.map((seg, i) =>

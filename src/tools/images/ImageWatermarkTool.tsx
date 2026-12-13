@@ -14,10 +14,14 @@ export default function ImageWatermarkTool() {
   const [fontSize, setFontSize] = useState(42);
   const [color, setColor] = useState('#ffffff');
   const [position, setPosition] = useState<'center' | 'bottom-right' | 'tile'>('bottom-right');
+  const [error, setError] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const handleFiles = (files: File[]) => {
-    if (files[0]) setFile(files[0]);
+    if (files[0]) {
+      setError(null);
+      setFile(files[0]);
+    }
   };
 
   useStagedFiles(handleFiles);
@@ -66,6 +70,11 @@ export default function ImageWatermarkTool() {
         }
       }
       ctx.restore();
+    }).catch((err) => {
+      if (active) {
+        setFile(null);
+        setError(err instanceof Error ? err.message : 'Could not load image.');
+      }
     });
     return () => {
       active = false;
@@ -82,13 +91,16 @@ export default function ImageWatermarkTool() {
   return (
     <div className="space-y-6">
       {!file ? (
-        <FileDropzone
-          accept="image/*"
-          acceptedMimeTypes={['image/*']}
-          acceptedExtensions={['.png', '.jpg', '.jpeg', '.webp']}
-          onFiles={handleFiles}
-          label="Drop an image to add a watermark"
-        />
+        <div className="space-y-3">
+          <FileDropzone
+            accept="image/*"
+            acceptedMimeTypes={['image/*']}
+            acceptedExtensions={['.png', '.jpg', '.jpeg', '.webp']}
+            onFiles={handleFiles}
+            label="Drop an image to add a watermark"
+          />
+          {error && <p className="text-xs text-red-600">{error}</p>}
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900/70">

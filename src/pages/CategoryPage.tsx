@@ -1,40 +1,32 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Search } from 'lucide-react';
-import { getCategoryById, getToolsByCategory } from '../registry/tools';
+import { ArrowLeft } from 'lucide-react';
+import { TOOL_CATEGORIES, getCategoryById, getToolsByCategory, searchTools } from '../registry/tools';
 import type { CategoryId } from '../types/tool';
 import { DynamicIcon } from '../components/ui/IconMap';
 import { ToolCard } from '../components/ui/ToolCard';
+import { EmptyState, PageHeader, SearchField } from '../components/layout/PageParts';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
 export default function CategoryPage() {
   const { categoryId } = useParams<{ categoryId: string }>();
   const [filter, setFilter] = useState('');
 
   const category = getCategoryById(categoryId ?? '');
-  const tools = useMemo(
-    () => (category ? getToolsByCategory(category.id as CategoryId) : []),
-    [category]
-  );
+  useDocumentTitle(category ? `${category.name} tools` : 'Category not found');
+  const tools = useMemo(() => (category ? getToolsByCategory(category.id as CategoryId) : []), [category]);
 
-  const filteredTools = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    if (!q) return tools;
-    return tools.filter(
-      (t) =>
-        t.name.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q) ||
-        t.tags.some((tag) => tag.includes(q))
-    );
-  }, [tools, filter]);
+  const q = filter.trim();
+  const filteredTools = useMemo(() => (q ? searchTools(q, tools) : tools), [tools, q]);
 
   if (!category) {
     return (
       <div className="mx-auto max-w-2xl py-16 text-center">
-        <h1 className="text-2xl font-bold">Category not found</h1>
-        <p className="mt-2 text-sm text-zinc-500">The requested tool category does not exist.</p>
+        <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">Category not found</h1>
+        <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">The requested tool category does not exist.</p>
         <Link
           to="/"
-          className="mt-6 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white"
+          className="mt-6 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
         >
           <ArrowLeft className="h-4 w-4" />
           Back to Home
@@ -44,40 +36,69 @@ export default function CategoryPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-6 dark:border-zinc-800">
-        <div className="flex items-start gap-4">
+    <div className="mx-auto max-w-6xl space-y-5">
+      <nav aria-label="Breadcrumb" className="text-xs text-zinc-600 dark:text-zinc-400">
+        <Link to="/directory" className="rounded hover:text-zinc-900 dark:hover:text-zinc-100">
+          All tools
+        </Link>
+        <span className="mx-1.5" aria-hidden="true">/</span>
+        <span className="font-medium text-zinc-900 dark:text-zinc-100">{category.name}</span>
+      </nav>
+
+      <PageHeader
+        icon={
           <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${category.accentClass}`}>
             <DynamicIcon name={category.iconName} className="h-6 w-6" />
           </div>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">{category.name}</h1>
-            <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{category.description}</p>
-          </div>
-        </div>
+        }
+        title={category.name}
+        description={`${tools.length} tools. ${category.description}`}
+      >
+        <SearchField
+          value={filter}
+          onChange={setFilter}
+          placeholder={`Filter ${category.name} tools`}
+          label={`Filter ${category.name} tools`}
+          className="w-full sm:w-64"
+        />
+      </PageHeader>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-          <input
-            type="text"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder={`Filter ${category.name} tools...`}
-            className="w-full rounded-xl border border-zinc-200 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900"
-          />
-        </div>
+      <div className="kf-scroll-x -mx-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0" aria-label="Other categories">
+        {TOOL_CATEGORIES.map((c) => (
+          <Link
+            key={c.id}
+            to={`/category/${c.id}`}
+            aria-current={c.id === category.id ? 'page' : undefined}
+            className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+              c.id === category.id
+                ? 'border-indigo-600 bg-indigo-600 text-white dark:border-indigo-500 dark:bg-indigo-500'
+                : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700'
+            }`}
+          >
+            {c.name}
+          </Link>
+        ))}
       </div>
 
       {filteredTools.length === 0 ? (
-        <div className="rounded-xl border border-zinc-200 bg-white py-12 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900">
-          No tools matched "{filter}" in {category.name}.
-        </div>
+        <EmptyState
+          title={`No ${category.name} tools match "${q}"`}
+          hint="Check the spelling or try a broader keyword."
+          onReset={() => setFilter('')}
+        />
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredTools.map((tool) => (
-            <ToolCard key={tool.id} tool={tool} showCategory={false} />
-          ))}
-        </div>
+        <>
+          {q && (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400" aria-live="polite">
+              {filteredTools.length} of {tools.length} tools
+            </p>
+          )}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredTools.map((tool) => (
+              <ToolCard key={tool.id} tool={tool} showCategory={false} query={q} />
+            ))}
+          </div>
+        </>
       )}
     </div>
   );

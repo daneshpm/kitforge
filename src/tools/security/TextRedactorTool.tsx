@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
-import { copyToClipboard } from '../../utils/fileUtils';
+import { downloadText } from '../../utils/fileUtils';
+import { useCopy } from '../developer/useCopy';
 
 export default function TextRedactorTool() {
   const [input, setInput] = useState(
@@ -10,21 +11,36 @@ export default function TextRedactorTool() {
   const [maskPhones, setMaskPhones] = useState(true);
   const [maskIps, setMaskIps] = useState(true);
   const [maskCards, setMaskCards] = useState(true);
-  const [copied, setCopied] = useState(false);
+  const [maskSsn, setMaskSsn] = useState(true);
+  const [custom, setCustom] = useState('');
+  const { copied, failed, copy } = useCopy();
 
   const redacted = useMemo(() => {
     let out = input;
+    const escape = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const terms = custom
+      .split(/[\n,]/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (terms.length) {
+      out = out.replace(new RegExp(terms.map(escape).sort((a, b) => b.length - a.length).join('|'), 'gi'), '[REDACTED]');
+    }
     if (maskEmails) out = out.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[REDACTED_EMAIL]');
-    if (maskCards) out = out.replace(/\b(?:\d[ -]*?){13,16}\b/g, '[REDACTED_CARD]');
+    if (maskCards) out = out.replace(/(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])/g, '[REDACTED_CARD]');
+    if (maskSsn) out = out.replace(/(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)/g, '[REDACTED_SSN]');
     if (maskIps) out = out.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[REDACTED_IP]');
-    if (maskPhones) out = out.replace(/(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/g, '[REDACTED_PHONE]');
+    if (maskPhones) {
+      out = out.replace(/(?<![\w.-])\+\d{1,3}(?:[ .-]?\(?\d{1,4}\)?){2,5}(?![\w-])/g, '[REDACTED_PHONE]');
+      out = out.replace(
+        /(?<![\w.-])(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}(?![\w-])/g,
+        '[REDACTED_PHONE]'
+      );
+    }
     return out;
-  }, [input, maskEmails, maskPhones, maskIps, maskCards]);
+  }, [input, maskEmails, maskPhones, maskIps, maskCards, maskSsn, custom]);
 
-  const handleCopy = async () => {
-    await copyToClipboard(redacted);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  const handleCopy = () => {
+    void copy(redacted);
   };
 
   return (
@@ -41,19 +57,39 @@ export default function TextRedactorTool() {
             <input type="checkbox" checked={maskIps} onChange={(e) => setMaskIps(e.target.checked)} /> IPv4
           </label>
           <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={maskSsn} onChange={(e) => setMaskSsn(e.target.checked)} /> SSN
+          </label>
+          <label className="flex items-center gap-1.5">
             <input type="checkbox" checked={maskCards} onChange={(e) => setMaskCards(e.target.checked)} /> Cards
           </label>
         </div>
 
+        <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => downloadText(redacted, 'redacted.txt')}
+          className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium dark:border-zinc-700"
+        >
+          Save
+        </button>
         <button
           type="button"
           onClick={handleCopy}
           className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
         >
           {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-          {copied ? 'Copied' : 'Copy Redacted'}
+          {copied ? 'Copied' : failed ? 'Copy failed' : 'Copy Redacted'}
         </button>
+        </div>
       </div>
+
+      <input
+        type="text"
+        value={custom}
+        onChange={(e) => setCustom(e.target.value)}
+        placeholder="Custom words or names to redact (comma separated)"
+        className="w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs outline-none focus:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900"
+      />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <textarea

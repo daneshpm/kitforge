@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Check, Copy, Download, Minimize2, Sparkles, Trash2 } from 'lucide-react';
 import { useStagedFiles } from '../../hooks/useStagedFiles';
-import { copyToClipboard, downloadText, readFileAsText } from '../../utils/fileUtils';
+import { downloadText, readFileAsText } from '../../utils/fileUtils';
+import { useCopy } from './useCopy';
+import { parseJson, serialize } from './jsonFormat';
 
 const SAMPLE_JSON = `{
   "service": "KitForge",
@@ -10,25 +12,15 @@ const SAMPLE_JSON = `{
   "features": ["images", "pdf", "developer", "data"]
 }`;
 
-function sortKeysDeep(val: unknown): unknown {
-  if (Array.isArray(val)) return val.map(sortKeysDeep);
-  if (val !== null && typeof val === 'object') {
-    return Object.keys(val as Record<string, unknown>)
-      .sort()
-      .reduce<Record<string, unknown>>((acc, k) => {
-        acc[k] = sortKeysDeep((val as Record<string, unknown>)[k]);
-        return acc;
-      }, {});
-  }
-  return val;
-}
 
+
+// Parse JSON while preserving number literals exactly as written (big ints, 1.0, 1e5) where supported.
 export default function JsonFormatterTool() {
   const [input, setInput] = useState(SAMPLE_JSON);
   const [indent, setIndent] = useState(2);
   const [output, setOutput] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copied, failed, copy } = useCopy();
 
   useStagedFiles(async (files) => {
     if (files[0]) {
@@ -40,24 +32,17 @@ export default function JsonFormatterTool() {
   const runFormat = (mode: 'pretty' | 'minify' | 'sort') => {
     setError(null);
     try {
-      const parsed = JSON.parse(input);
-      if (mode === 'minify') {
-        setOutput(JSON.stringify(parsed));
-      } else if (mode === 'sort') {
-        setOutput(JSON.stringify(sortKeysDeep(parsed), null, indent));
-      } else {
-        setOutput(JSON.stringify(parsed, null, indent));
-      }
+      if (!input.trim()) throw new Error('Input is empty.');
+      const parsed = parseJson(input);
+      setOutput(serialize(parsed, mode === 'minify' ? 0 : indent, mode === 'sort'));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid JSON syntax');
       setOutput('');
     }
   };
 
-  const handleCopy = async () => {
-    await copyToClipboard(output || input);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  const handleCopy = () => {
+    void copy(output || input);
   };
 
   return (
@@ -94,6 +79,8 @@ export default function JsonFormatterTool() {
           >
             <option value={2}>2 Spaces</option>
             <option value={4}>4 Spaces</option>
+            <option value={1}>1 Space</option>
+            <option value={8}>8 Spaces</option>
           </select>
         </div>
 
@@ -104,7 +91,7 @@ export default function JsonFormatterTool() {
             className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium dark:border-zinc-700"
           >
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? 'Copied' : 'Copy'}
+            {copied ? 'Copied' : failed ? 'Copy failed' : 'Copy'}
           </button>
           <button
             type="button"

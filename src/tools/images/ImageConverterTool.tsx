@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { Download, Loader2, Package, RotateCcw } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useStagedFiles } from '../../hooks/useStagedFiles';
-import { downloadBlob, formatBytes, replaceExtension } from '../../utils/fileUtils';
+import { downloadBlob, formatBytes } from '../../utils/fileUtils';
 import { canvasToBlob, loadImageFromFile } from '../../utils/imageUtils';
 import { FileDropzone } from '../../components/ui/FileDropzone';
 
@@ -16,6 +16,42 @@ const FORMAT_META: Record<OutputFormat, { label: string; ext: string }> = {
   'image/bmp': { label: 'BMP', ext: '.bmp' },
 };
 
+// Chrome cannot encode image/bmp through canvas.toBlob (it silently returns PNG), so encode BMP by hand.
+function canvasToBmp(canvas: HTMLCanvasElement): Blob {
+  const w = canvas.width;
+  const h = canvas.height;
+  const data = canvas.getContext('2d')!.getImageData(0, 0, w, h).data;
+  const rowSize = w * 4;
+  const pixelBytes = rowSize * h;
+  const buf = new ArrayBuffer(54 + pixelBytes);
+  const v = new DataView(buf);
+  v.setUint8(0, 0x42);
+  v.setUint8(1, 0x4d);
+  v.setUint32(2, 54 + pixelBytes, true);
+  v.setUint32(10, 54, true);
+  v.setUint32(14, 40, true);
+  v.setInt32(18, w, true);
+  v.setInt32(22, h, true);
+  v.setUint16(26, 1, true);
+  v.setUint16(28, 32, true);
+  v.setUint32(30, 0, true);
+  v.setUint32(34, pixelBytes, true);
+  v.setInt32(38, 2835, true);
+  v.setInt32(42, 2835, true);
+  const out = new Uint8Array(buf);
+  let o = 54;
+  for (let y = h - 1; y >= 0; y--) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      out[o++] = data[i + 2];
+      out[o++] = data[i + 1];
+      out[o++] = data[i];
+      out[o++] = data[i + 3];
+    }
+  }
+  return new Blob([buf], { type: 'image/bmp' });
+}
+
 export default function ImageConverterTool() {
   const { recordProcessedFile } = useApp();
   const [files, setFiles] = useState<File[]>([]);
@@ -25,7 +61,15 @@ export default function ImageConverterTool() {
   const [outputs, setOutputs] = useState<{ name: string; blob: Blob; url: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  const urlsRef = useRef<string[]>([]);
+  const revokeAll = () => {
+    urlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+    urlsRef.current = [];
+  };
+  useEffect(() => revokeAll, []);
+
   const handleFiles = (incoming: File[]) => {
+    revokeAll();
     setFiles(incoming);
     setOutputs([]);
     setError(null);
@@ -37,7 +81,10 @@ export default function ImageConverterTool() {
     if (files.length === 0) return;
     setProcessing(true);
     setError(null);
+    revokeAll();
+    setOutputs([]);
     const converted: { name: string; blob: Blob; url: string }[] = [];
+    const usedNames = new Set<string>();
 
     try {
       for (const file of files) {
@@ -54,10 +101,18 @@ export default function ImageConverterTool() {
         ctx.drawImage(img, 0, 0);
         URL.revokeObjectURL(url);
 
-        const blob = await canvasToBlob(canvas, format, quality);
-        const outName = replaceExtension(file.name, FORMAT_META[format].ext);
+        const blob = format === 'image/bmp' ? canvasToBmp(canvas) : await canvasToBlob(canvas, format, quality);
+        if (blob.type !== format) {
+          throw new Error(`Your browser cannot encode ${FORMAT_META[format].label}. Try PNG or JPEG.`);
+        }
+        const base = file.name.replace(/\.[^.]+$/, '');
+        let outName = `${base}${FORMAT_META[format].ext}`;
+        for (let n = 2; usedNames.has(outName); n++) outName = `${base}-${n}${FORMAT_META[format].ext}`;
+        usedNames.add(outName);
         recordProcessedFile(file, 'image-converter');
-        converted.push({ name: outName, blob, url: URL.createObjectURL(blob) });
+        const outUrl = URL.createObjectURL(blob);
+        urlsRef.current.push(outUrl);
+        converted.push({ name: outName, blob, url: outUrl });
       }
       setOutputs(converted);
     } catch (err) {
@@ -75,7 +130,7 @@ export default function ImageConverterTool() {
   };
 
   const reset = () => {
-    outputs.forEach((o) => URL.revokeObjectURL(o.url));
+    revokeAll();
     setFiles([]);
     setOutputs([]);
     setError(null);
@@ -101,7 +156,11 @@ export default function ImageConverterTool() {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setFormat(key)}
+                  onClick={() => {
+                    setFormat(key);
+                    revokeAll();
+                    setOutputs([]);
+                  }}
                   className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
                     format === key
                       ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-950/60 dark:text-indigo-300'
@@ -135,7 +194,7 @@ export default function ImageConverterTool() {
               <button
                 type="button"
                 onClick={convertAll}
-                disabled={processing}
+                disabled={processing || files.length === 0}
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
               >
                 {processing && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -144,6 +203,7 @@ export default function ImageConverterTool() {
               <button
                 type="button"
                 onClick={reset}
+                aria-label="Reset"
                 className="rounded-xl border border-zinc-200 p-2 text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
               >
                 <RotateCcw className="h-4 w-4" />

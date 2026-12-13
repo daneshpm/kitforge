@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, FlipHorizontal, FlipVertical, RotateCcw, RotateCw } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useStagedFiles } from '../../hooks/useStagedFiles';
@@ -15,12 +15,33 @@ export default function ImageCropperTool() {
   const [rotate, setRotate] = useState(0);
   const [flipH, setFlipH] = useState(false);
   const [flipV, setFlipV] = useState(false);
-  const [result, setResult] = useState<{ blob: Blob; url: string } | null>(null);
+  const [result, setResult] = useState<{ blob: Blob; url: string; key: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const urlsRef = useRef<{ preview: string | null; result: string | null }>({ preview: null, result: null });
+  useEffect(
+    () => () => {
+      if (urlsRef.current.preview) URL.revokeObjectURL(urlsRef.current.preview);
+      if (urlsRef.current.result) URL.revokeObjectURL(urlsRef.current.result);
+    },
+    []
+  );
 
   const handleFiles = async (files: File[]) => {
     const f = files[0];
     if (!f) return;
-    const { img, url } = await loadImageFromFile(f);
+    let loaded: Awaited<ReturnType<typeof loadImageFromFile>>;
+    try {
+      loaded = await loadImageFromFile(f);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load image.');
+      return;
+    }
+    const { img, url } = loaded;
+    setError(null);
+    if (urlsRef.current.preview) URL.revokeObjectURL(urlsRef.current.preview);
+    if (urlsRef.current.result) URL.revokeObjectURL(urlsRef.current.result);
+    urlsRef.current = { preview: url, result: null };
     setFile(f);
     setPreviewUrl(url);
     setDims({ w: img.naturalWidth, h: img.naturalHeight });
@@ -52,9 +73,24 @@ export default function ImageCropperTool() {
     });
   };
 
+  // Always keep the crop rectangle inside the image bounds.
+  const safeCrop = (() => {
+    const x = Math.min(Math.max(0, Math.round(crop.x) || 0), Math.max(0, dims.w - 1));
+    const y = Math.min(Math.max(0, Math.round(crop.y) || 0), Math.max(0, dims.h - 1));
+    const w = Math.min(Math.max(1, Math.round(crop.w) || 1), Math.max(1, dims.w - x));
+    const h = Math.min(Math.max(1, Math.round(crop.h) || 1), Math.max(1, dims.h - y));
+    return { x, y, w, h };
+  })();
+  const settingsKey = JSON.stringify([safeCrop, rotate, flipH, flipV]);
+  const visibleResult = result && result.key === settingsKey ? result : null;
+
   const applyTransform = async () => {
-    if (!file) return;
+    if (!file || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
     const { img, url } = await loadImageFromFile(file);
+    const crop = safeCrop;
     const swap = rotate % 180 !== 0;
     const outW = swap ? crop.h : crop.w;
     const outH = swap ? crop.w : crop.h;
@@ -73,12 +109,21 @@ export default function ImageCropperTool() {
     const mime = file.type === 'image/jpeg' || file.type === 'image/webp' ? file.type : 'image/png';
     const blob = await canvasToBlob(canvas, mime, 0.92);
     recordProcessedFile(file, 'image-cropper');
-    setResult({ blob, url: URL.createObjectURL(blob) });
+    if (urlsRef.current.result) URL.revokeObjectURL(urlsRef.current.result);
+    const resultUrl = URL.createObjectURL(blob);
+    urlsRef.current.result = resultUrl;
+    setResult({ blob, url: resultUrl, key: settingsKey });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Render failed.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const reset = () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     if (result?.url) URL.revokeObjectURL(result.url);
+    urlsRef.current = { preview: null, result: null };
     setFile(null);
     setPreviewUrl(null);
     setResult(null);
@@ -87,13 +132,16 @@ export default function ImageCropperTool() {
   return (
     <div className="space-y-6">
       {!file ? (
-        <FileDropzone
-          accept="image/*"
-          acceptedMimeTypes={['image/*']}
-          acceptedExtensions={['.png', '.jpg', '.jpeg', '.webp']}
-          onFiles={handleFiles}
-          label="Drop an image to crop, rotate, or flip"
-        />
+        <div className="space-y-3">
+          <FileDropzone
+            accept="image/*"
+            acceptedMimeTypes={['image/*']}
+            acceptedExtensions={['.png', '.jpg', '.jpeg', '.webp']}
+            onFiles={handleFiles}
+            label="Drop an image to crop, rotate, or flip"
+          />
+          {error && <p className="text-xs text-red-600">{error}</p>}
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900/70">
@@ -128,7 +176,7 @@ export default function ImageCropperTool() {
                   type="number"
                   min={0}
                   max={dims.w - 1}
-                  value={crop.x}
+                  value={safeCrop.x}
                   onChange={(e) => setCrop({ ...crop, x: Math.max(0, Number(e.target.value)) })}
                   className="mt-1 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-800"
                 />
@@ -139,7 +187,7 @@ export default function ImageCropperTool() {
                   type="number"
                   min={0}
                   max={dims.h - 1}
-                  value={crop.y}
+                  value={safeCrop.y}
                   onChange={(e) => setCrop({ ...crop, y: Math.max(0, Number(e.target.value)) })}
                   className="mt-1 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-800"
                 />
@@ -150,7 +198,7 @@ export default function ImageCropperTool() {
                   type="number"
                   min={1}
                   max={dims.w}
-                  value={crop.w}
+                  value={safeCrop.w}
                   onChange={(e) => setCrop({ ...crop, w: Math.max(1, Number(e.target.value)) })}
                   className="mt-1 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-800"
                 />
@@ -161,7 +209,7 @@ export default function ImageCropperTool() {
                   type="number"
                   min={1}
                   max={dims.h}
-                  value={crop.h}
+                  value={safeCrop.h}
                   onChange={(e) => setCrop({ ...crop, h: Math.max(1, Number(e.target.value)) })}
                   className="mt-1 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-800"
                 />
@@ -203,6 +251,7 @@ export default function ImageCropperTool() {
               <button
                 type="button"
                 onClick={applyTransform}
+                disabled={busy}
                 className="flex-1 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
               >
                 Apply &amp; Render
@@ -218,29 +267,49 @@ export default function ImageCropperTool() {
           </div>
 
           <div className="space-y-4 lg:col-span-2">
+            {error && file && <p className="text-xs text-red-600">{error}</p>}
             <div className="flex min-h-[300px] items-center justify-center rounded-xl border border-zinc-200 bg-zinc-100/60 p-4 dark:border-zinc-800 dark:bg-zinc-900">
-              <img
-                src={result ? result.url : previewUrl ?? ''}
-                alt="Preview"
-                style={
-                  result
-                    ? undefined
-                    : {
-                        transform: `rotate(${rotate}deg) scaleX(${flipH ? -1 : 1}) scaleY(${flipV ? -1 : 1})`,
-                      }
-                }
-                className="max-h-[360px] max-w-full rounded-lg object-contain transition-transform"
-              />
+              {visibleResult ? (
+                <img
+                  src={visibleResult.url}
+                  alt="Rendered result"
+                  className="max-h-[360px] max-w-full rounded-lg object-contain"
+                />
+              ) : (
+                <div
+                  className="relative inline-block transition-transform"
+                  style={{
+                    transform: `rotate(${rotate}deg) scaleX(${flipH ? -1 : 1}) scaleY(${flipV ? -1 : 1})`,
+                  }}
+                >
+                  <img
+                    src={previewUrl ?? ''}
+                    alt="Preview"
+                    className="block max-h-[360px] max-w-full rounded-lg object-contain"
+                  />
+                  <div
+                    data-testid="crop-overlay"
+                    className="pointer-events-none absolute border-2 border-indigo-500"
+                    style={{
+                      left: `${(safeCrop.x / Math.max(1, dims.w)) * 100}%`,
+                      top: `${(safeCrop.y / Math.max(1, dims.h)) * 100}%`,
+                      width: `${(safeCrop.w / Math.max(1, dims.w)) * 100}%`,
+                      height: `${(safeCrop.h / Math.max(1, dims.h)) * 100}%`,
+                      boxShadow: '0 0 0 9999px rgba(0,0,0,0.45)',
+                    }}
+                  />
+                </div>
+              )}
             </div>
 
-            {result && (
+            {visibleResult && (
               <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 dark:border-emerald-900/50 dark:bg-emerald-950/30">
                 <span className="text-xs font-medium text-emerald-800 dark:text-emerald-300">
-                  Rendered ({formatBytes(result.blob.size)})
+                  Rendered {rotate % 180 !== 0 ? safeCrop.h : safeCrop.w}×{rotate % 180 !== 0 ? safeCrop.w : safeCrop.h} ({formatBytes(visibleResult.blob.size)})
                 </span>
                 <button
                   type="button"
-                  onClick={() => downloadBlob(result.blob, `cropped-${file.name}`)}
+                  onClick={() => downloadBlob(visibleResult.blob, `cropped-${file.name}`)}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
                 >
                   <Download className="h-3.5 w-3.5" />

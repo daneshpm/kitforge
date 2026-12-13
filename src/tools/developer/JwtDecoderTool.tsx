@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 
 const SAMPLE_JWT =
@@ -13,22 +13,49 @@ function decodeBase64Url(part: string): string {
 
 export default function JwtDecoderTool() {
   const [token, setToken] = useState(SAMPLE_JWT);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(id);
+  }, []);
 
   const decoded = useMemo(() => {
-    const parts = token.trim().split('.');
+    const parts = token
+      .trim()
+      .replace(/^bearer\s+/i, '')
+      .replace(/\s+/g, '')
+      .split('.');
     if (parts.length !== 3) {
       return { error: 'A valid JWT must have 3 dot-separated segments (header.payload.signature).' };
     }
     try {
       const header = JSON.parse(decodeBase64Url(parts[0]));
       const payload = JSON.parse(decodeBase64Url(parts[1]));
-      const exp = typeof payload.exp === 'number' ? new Date(payload.exp * 1000) : null;
-      const isExpired = exp ? exp.getTime() < Date.now() : false;
-      return { header, payload, signature: parts[2], exp, isExpired, error: null };
+      if (header === null || typeof header !== 'object' || payload === null || typeof payload !== 'object') {
+        return { error: 'Header and payload must be JSON objects.' };
+      }
+      const toDate = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? new Date(v * 1000) : null);
+      const exp = toDate(payload.exp);
+      const nbf = toDate(payload.nbf);
+      const iat = toDate(payload.iat);
+      const valid = (d: Date | null) => (d && !Number.isNaN(d.getTime()) ? d : null);
+      return {
+        header,
+        payload,
+        signature: parts[2],
+        exp: valid(exp),
+        nbf: valid(nbf),
+        iat: valid(iat),
+        error: null,
+      };
     } catch {
       return { error: 'Could not decode Base64URL JSON segments.' };
     }
   }, [token]);
+
+  const isExpired = decoded.exp ? decoded.exp.getTime() < now : false;
+  const notYetValid = decoded.nbf ? decoded.nbf.getTime() > now : false;
 
   return (
     <div className="space-y-5">
@@ -51,19 +78,28 @@ export default function JwtDecoderTool() {
         </div>
       ) : (
         <div className="space-y-4">
+          {notYetValid && decoded.nbf && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              Not valid before {decoded.nbf.toISOString()}
+            </div>
+          )}
           {decoded.exp && (
             <div
               className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-medium ${
-                decoded.isExpired
+                isExpired
                   ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300'
                   : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300'
               }`}
             >
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              {decoded.isExpired ? 'Expired on ' : 'Valid until '}
+              {isExpired ? <AlertCircle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
+              {isExpired ? 'Expired on ' : 'Valid until '}
               {decoded.exp.toISOString()}
             </div>
           )}
+
+          {decoded.iat && <p className="text-xs text-zinc-500">Issued at {decoded.iat.toISOString()}</p>}
+          <p className="text-xs text-zinc-500">The signature is not verified; decoding happens locally.</p>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900/70">

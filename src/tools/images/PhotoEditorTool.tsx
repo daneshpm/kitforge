@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, RotateCcw } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useStagedFiles } from '../../hooks/useStagedFiles';
@@ -19,12 +19,24 @@ export default function PhotoEditorTool() {
   const [bgColor, setBgColor] = useState('#ffffff');
   const [useBg, setUseBg] = useState(false);
 
+  const [error, setError] = useState<string | null>(null);
+  const urlRef = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    },
+    []
+  );
+
   const handleFiles = async (files: File[]) => {
     const f = files[0];
     if (!f) return;
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    const url = URL.createObjectURL(f);
+    urlRef.current = url;
+    setError(null);
     setFile(f);
-    setPreviewUrl(URL.createObjectURL(f));
+    setPreviewUrl(url);
   };
 
   useStagedFiles(handleFiles);
@@ -43,6 +55,7 @@ export default function PhotoEditorTool() {
 
   const exportImage = async () => {
     if (!file) return;
+    try {
     const { img, url } = await loadImageFromFile(file);
     const canvas = document.createElement('canvas');
     canvas.width = img.naturalWidth;
@@ -59,6 +72,9 @@ export default function PhotoEditorTool() {
     const blob = await canvasToBlob(canvas, 'image/png');
     recordProcessedFile(file, 'photo-editor');
     downloadBlob(blob, `edited-${file.name.replace(/\.[^.]+$/, '')}.png`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Export failed.');
+    }
   };
 
   return (
@@ -135,6 +151,7 @@ export default function PhotoEditorTool() {
               )}
             </div>
 
+            {error && <p className="text-xs text-red-600">{error}</p>}
             <div className="flex gap-2 pt-2">
               <button
                 type="button"
@@ -148,6 +165,7 @@ export default function PhotoEditorTool() {
                 type="button"
                 onClick={() => {
                   if (previewUrl) URL.revokeObjectURL(previewUrl);
+                  urlRef.current = null;
                   setFile(null);
                   setPreviewUrl(null);
                 }}

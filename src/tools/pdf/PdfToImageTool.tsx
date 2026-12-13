@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { Download, Loader2, Package, RotateCcw } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -7,18 +7,32 @@ import { downloadBlob, readFileAsArrayBuffer } from '../../utils/fileUtils';
 import { canvasToBlob } from '../../utils/imageUtils';
 import { pdfjsLib } from '../../utils/pdfUtils';
 import { FileDropzone } from '../../components/ui/FileDropzone';
+import { friendlyPdfError } from './pdfErrors';
+import { usePdfPassword } from './usePdfPassword';
 
 export default function PdfToImageTool() {
   const { recordProcessedFile } = useApp();
+  const pw = usePdfPassword();
   const [file, setFile] = useState<File | null>(null);
   const [format, setFormat] = useState<'image/png' | 'image/jpeg'>('image/png');
   const [scale, setScale] = useState(2);
   const [processing, setProcessing] = useState(false);
   const [pages, setPages] = useState<{ pageNum: number; blob: Blob; url: string }[]>([]);
+  const [progress, setProgress] = useState(0);
+  const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const urlsRef = useRef<string[]>([]);
+
+  const releaseUrls = () => {
+    urlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+    urlsRef.current = [];
+  };
+
+  useEffect(() => releaseUrls, []);
 
   const handleFiles = (files: File[]) => {
     if (files[0]) {
+      releaseUrls();
       setFile(files[0]);
       setPages([]);
       setError(null);
@@ -31,9 +45,16 @@ export default function PdfToImageTool() {
     if (!file) return;
     setProcessing(true);
     setError(null);
+    releaseUrls();
+    setPages([]);
+    setProgress(0);
+    let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | null = null;
     try {
       const buf = await readFileAsArrayBuffer(file);
-      const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+      const opened = pw.open(new Uint8Array(buf), file.name);
+      loadingTask = opened.task;
+      const doc = await opened.doc;
+      setTotal(doc.numPages);
       const rendered: { pageNum: number; blob: Blob; url: string }[] = [];
 
       for (let i = 1; i <= doc.numPages; i++) {
@@ -43,20 +64,29 @@ export default function PdfToImageTool() {
         canvas.width = viewport.width;
         canvas.height = viewport.height;
         const ctx = canvas.getContext('2d')!;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: ctx, viewport, canvas }).promise;
         const blob = await canvasToBlob(canvas, format, 0.92);
-        rendered.push({ pageNum: i, blob, url: URL.createObjectURL(blob) });
+        const url = URL.createObjectURL(blob);
+        urlsRef.current.push(url);
+        rendered.push({ pageNum: i, blob, url });
+        setProgress(i);
+        canvas.width = canvas.height = 0;
       }
       recordProcessedFile(file, 'pdf-to-image');
       setPages(rendered);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to render PDF pages.');
+      releaseUrls();
+      setError(friendlyPdfError(err, file.name, 'Failed to render PDF pages.'));
     } finally {
+      void loadingTask?.destroy();
       setProcessing(false);
     }
   };
 
   const downloadZip = async () => {
+    setError(null);
     const zip = new JSZip();
     const ext = format === 'image/png' ? 'png' : 'jpg';
     for (const p of pages) zip.file(`page-${p.pageNum}.${ext}`, p.blob);
@@ -80,7 +110,12 @@ export default function PdfToImageTool() {
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={format}
-                onChange={(e) => setFormat(e.target.value as typeof format)}
+                onChange={(e) => {
+                  setFormat(e.target.value as typeof format);
+                  setPages([]);
+                  releaseUrls();
+                }}
+                aria-label="Image format"
                 className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-800"
               >
                 <option value="image/png">PNG</option>
@@ -89,6 +124,7 @@ export default function PdfToImageTool() {
               <select
                 value={scale}
                 onChange={(e) => setScale(Number(e.target.value))}
+                aria-label="Resolution"
                 className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-800"
               >
                 <option value={1}>1× (72 DPI)</option>
@@ -102,7 +138,7 @@ export default function PdfToImageTool() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
               >
                 {processing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Render Pages
+                {processing ? `Rendering ${progress}/${total || '...'}` : pages.length > 0 ? 'Re-render Pages' : 'Render Pages'}
               </button>
               {pages.length > 0 && (
                 <button
@@ -117,10 +153,13 @@ export default function PdfToImageTool() {
               <button
                 type="button"
                 onClick={() => {
-                  pages.forEach((p) => URL.revokeObjectURL(p.url));
+                  releaseUrls();
                   setFile(null);
                   setPages([]);
+                  setError(null);
                 }}
+                aria-label="Choose another file"
+                title="Choose another file"
                 className="rounded-lg border border-zinc-200 p-1.5 text-zinc-500 dark:border-zinc-700"
               >
                 <RotateCcw className="h-4 w-4" />
@@ -128,7 +167,8 @@ export default function PdfToImageTool() {
             </div>
           </div>
 
-          {error && <p className="text-xs text-red-600">{error}</p>}
+          {pw.prompt}
+      {error && <p className="text-xs text-red-600">{error}</p>}
 
           {pages.length > 0 && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

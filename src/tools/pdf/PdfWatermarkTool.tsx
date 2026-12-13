@@ -5,6 +5,7 @@ import { useApp } from '../../context/AppContext';
 import { useStagedFiles } from '../../hooks/useStagedFiles';
 import { downloadBlob, readFileAsArrayBuffer } from '../../utils/fileUtils';
 import { FileDropzone } from '../../components/ui/FileDropzone';
+import { friendlyPdfError } from './pdfErrors';
 
 export default function PdfWatermarkTool() {
   const { recordProcessedFile } = useApp();
@@ -14,22 +15,46 @@ export default function PdfWatermarkTool() {
   const [opacity, setOpacity] = useState(0.25);
   const [angle, setAngle] = useState(45);
   const [processing, setProcessing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  useStagedFiles((files) => files[0] && setFile(files[0]));
+  const pick = (files: File[]) => {
+    if (files[0]) {
+      setFile(files[0]);
+      setError(null);
+    }
+  };
+
+  useStagedFiles(pick);
 
   const applyWatermark = async () => {
     if (!file) return;
     setProcessing(true);
+    setError(null);
     try {
+      const label = text.trim();
       const doc = await PDFDocument.load(await readFileAsArrayBuffer(file));
       const font = await doc.embedFont(StandardFonts.HelveticaBold);
+      const rad = (angle * Math.PI) / 180;
       for (const page of doc.getPages()) {
         const { width, height } = page.getSize();
-        const textWidth = font.widthOfTextAtSize(text, fontSize);
-        page.drawText(text, {
-          x: width / 2 - textWidth / 2.8,
-          y: height / 2 - fontSize / 2,
-          size: fontSize,
+        // Shrink the text if, once rotated, it would not fit inside the page.
+        const rawWidth = font.widthOfTextAtSize(label, fontSize);
+        const fit = Math.min(
+          1,
+          (width * 0.95) / Math.max(1e-6, Math.abs(rawWidth * Math.cos(rad)) + Math.abs(fontSize * Math.sin(rad))),
+          (height * 0.95) / Math.max(1e-6, Math.abs(rawWidth * Math.sin(rad)) + Math.abs(fontSize * Math.cos(rad)))
+        );
+        const size = fontSize * fit;
+        const tw = font.widthOfTextAtSize(label, size);
+        const th = font.heightAtSize(size, { descender: false });
+        // pdf-lib rotates around the text origin (bottom-left), so offset so the text's centre
+        // lands on the page centre.
+        const x = width / 2 - (tw / 2) * Math.cos(rad) + (th / 2) * Math.sin(rad);
+        const y = height / 2 - (tw / 2) * Math.sin(rad) - (th / 2) * Math.cos(rad);
+        page.drawText(label, {
+          x,
+          y,
+          size,
           font,
           color: rgb(0.45, 0.45, 0.5),
           opacity,
@@ -39,6 +64,13 @@ export default function PdfWatermarkTool() {
       const out = await doc.save();
       recordProcessedFile(file, 'pdf-watermark');
       downloadBlob(new Blob([new Uint8Array(out)], { type: 'application/pdf' }), `watermarked-${file.name}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setError(
+        /WinAnsi|cannot encode/i.test(msg)
+          ? 'The watermark contains characters the built-in font cannot draw. Use plain Latin letters, digits and punctuation.'
+          : friendlyPdfError(err, file.name, 'Failed to apply watermark.')
+      );
     } finally {
       setProcessing(false);
     }
@@ -51,7 +83,7 @@ export default function PdfWatermarkTool() {
           accept=".pdf,application/pdf"
           acceptedExtensions={['.pdf']}
           acceptedMimeTypes={['application/pdf']}
-          onFiles={(f) => f[0] && setFile(f[0])}
+          onFiles={pick}
           label="Drop a PDF to stamp a watermark on every page"
         />
       ) : (
@@ -60,7 +92,12 @@ export default function PdfWatermarkTool() {
             <h2 className="text-sm font-semibold">{file.name}</h2>
             <button
               type="button"
-              onClick={() => setFile(null)}
+              onClick={() => {
+                setFile(null);
+                setError(null);
+              }}
+              aria-label="Choose another file"
+              title="Choose another file"
               className="rounded-lg border border-zinc-200 p-1.5 text-zinc-500 dark:border-zinc-700"
             >
               <RotateCcw className="h-4 w-4" />
@@ -112,6 +149,8 @@ export default function PdfWatermarkTool() {
               />
             </div>
           </div>
+
+          {error && <p className="text-xs text-red-600">{error}</p>}
 
           <button
             type="button"

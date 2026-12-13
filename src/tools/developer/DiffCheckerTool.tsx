@@ -5,7 +5,22 @@ export default function DiffCheckerTool() {
   const [left, setLeft] = useState('const app = "KitForge";\nconst mode = "cloud";\nconst version = 1;');
   const [right, setRight] = useState('const app = "KitForge";\nconst mode = "local-first";\nconst version = 2;\nconst offline = true;');
 
-  const parts = useMemo(() => diffLines(left, right), [left, right]);
+  const [ignoreWs, setIgnoreWs] = useState(false);
+
+  const parts = useMemo(
+    () => diffLines(left, right, { ignoreNewlineAtEof: true, ignoreWhitespace: ignoreWs }),
+    [left, right, ignoreWs]
+  );
+  const stats = useMemo(() => {
+    let added = 0;
+    let removed = 0;
+    for (const p of parts) {
+      const n = p.value === '' ? 0 : p.value.replace(/\n$/, '').split('\n').length;
+      if (p.added) added += n;
+      else if (p.removed) removed += n;
+    }
+    return { added, removed };
+  }, [parts]);
 
   return (
     <div className="space-y-5">
@@ -33,9 +48,18 @@ export default function DiffCheckerTool() {
       </div>
 
       <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="border-b border-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-500 dark:border-zinc-800">
-          Line Diff Output
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-500 dark:border-zinc-800">
+          <span>
+            Line Diff Output ({stats.added} added, {stats.removed} removed)
+          </span>
+          <label className="flex items-center gap-1.5 font-medium">
+            <input type="checkbox" checked={ignoreWs} onChange={(e) => setIgnoreWs(e.target.checked)} />
+            Ignore whitespace
+          </label>
         </div>
+        {stats.added === 0 && stats.removed === 0 && (
+          <p className="px-4 py-2 text-xs text-emerald-600">{left || right ? 'No differences found.' : 'Enter text to compare.'}</p>
+        )}
         <pre className="max-h-96 overflow-auto p-3 font-mono text-xs leading-relaxed">
           {parts.map((part, idx) => (
             <div

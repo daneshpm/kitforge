@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Camera, RotateCcw } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useStagedFiles } from '../../hooks/useStagedFiles';
@@ -13,11 +13,25 @@ export default function VideoInspectorTool() {
   const [meta, setMeta] = useState<{ width: number; height: number; duration: number } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
+  const [error, setError] = useState<string | null>(null);
+  const urlRef = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    },
+    []
+  );
+
   const handleFiles = (files: File[]) => {
     const f = files[0];
     if (!f) return;
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    const url = URL.createObjectURL(f);
+    urlRef.current = url;
+    setError(null);
+    setMeta(null);
     setFile(f);
-    setVideoUrl(URL.createObjectURL(f));
+    setVideoUrl(url);
     recordProcessedFile(f, 'video-inspector');
   };
 
@@ -26,12 +40,21 @@ export default function VideoInspectorTool() {
   const captureFrame = async () => {
     const video = videoRef.current;
     if (!video || !file) return;
+    if (!video.videoWidth || !video.videoHeight) {
+      setError('No decoded video frame is available yet.');
+      return;
+    }
+    setError(null);
+    try {
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     canvas.getContext('2d')!.drawImage(video, 0, 0);
     const blob = await canvasToBlob(canvas, 'image/png');
     downloadBlob(blob, `frame-${video.currentTime.toFixed(2)}s.png`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not capture frame.');
+    }
   };
 
   return (
@@ -67,6 +90,8 @@ export default function VideoInspectorTool() {
                 type="button"
                 onClick={() => {
                   if (videoUrl) URL.revokeObjectURL(videoUrl);
+                  urlRef.current = null;
+                  setError(null);
                   setFile(null);
                   setVideoUrl(null);
                   setMeta(null);
@@ -78,11 +103,13 @@ export default function VideoInspectorTool() {
             </div>
           </div>
 
+          {error && <p className="text-xs text-red-600">{error}</p>}
           {videoUrl && (
             <video
               ref={videoRef}
               src={videoUrl}
               controls
+              onError={() => setError('This browser cannot decode this video (unsupported container or codec).')}
               onLoadedMetadata={(e) => {
                 const v = e.currentTarget;
                 setMeta({ width: v.videoWidth, height: v.videoHeight, duration: v.duration });

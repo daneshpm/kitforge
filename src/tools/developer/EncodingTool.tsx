@@ -1,21 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ArrowLeftRight, Check, Copy } from 'lucide-react';
 import { useStagedFiles } from '../../hooks/useStagedFiles';
 import type { ToolDefinition } from '../../types/tool';
-import { copyToClipboard, readFileAsDataURL } from '../../utils/fileUtils';
+import { readFileAsDataURL } from '../../utils/fileUtils';
+import { useCopy } from './useCopy';
 import { FileDropzone } from '../../components/ui/FileDropzone';
 
 export default function EncodingTool({ tool }: { tool: ToolDefinition }) {
   const [input, setInput] = useState('');
   const [output, setOutput] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    setInput('');
-    setOutput('');
-    setError(null);
-  }, [tool.id]);
+  const [urlSafe, setUrlSafe] = useState(false);
+  const { copied, failed, copy } = useCopy();
 
   useStagedFiles(async (files) => {
     if (files[0] && tool.id === 'base64-encoder') {
@@ -31,13 +27,19 @@ export default function EncodingTool({ tool }: { tool: ToolDefinition }) {
         const bytes = new TextEncoder().encode(input);
         let bin = '';
         bytes.forEach((b) => (bin += String.fromCharCode(b)));
-        setOutput(btoa(bin));
+        const b64 = btoa(bin);
+        setOutput(urlSafe ? b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : b64);
       } else if (tool.id === 'url-encoder') {
         setOutput(encodeURIComponent(input));
       } else {
-        const div = document.createElement('div');
-        div.textContent = input;
-        setOutput(div.innerHTML);
+        setOutput(
+          input
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;')
+        );
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Encoding failed.');
@@ -48,10 +50,11 @@ export default function EncodingTool({ tool }: { tool: ToolDefinition }) {
     setError(null);
     try {
       if (tool.id === 'base64-encoder') {
-        const clean = input.replace(/^data:[^;]+;base64,/, '').trim();
+        let clean = input.trim().replace(/^data:[^,]*;base64,/i, '').replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+        clean = clean.padEnd(Math.ceil(clean.length / 4) * 4, '=');
         const bin = atob(clean);
         const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-        setOutput(new TextDecoder().decode(bytes));
+        setOutput(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
       } else if (tool.id === 'url-encoder') {
         setOutput(decodeURIComponent(input));
       } else {
@@ -60,14 +63,21 @@ export default function EncodingTool({ tool }: { tool: ToolDefinition }) {
         setOutput(textarea.value);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid encoded input.');
+      setOutput('');
+      setError(
+        tool.id === 'base64-encoder'
+          ? 'Input is not valid Base64 text (or the decoded bytes are not UTF-8 text).'
+          : tool.id === 'url-encoder'
+            ? 'Input contains an invalid percent-encoded sequence.'
+            : err instanceof Error
+              ? err.message
+              : 'Invalid encoded input.'
+      );
     }
   };
 
-  const handleCopy = async () => {
-    await copyToClipboard(output);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  const handleCopy = () => {
+    void copy(output);
   };
 
   return (
@@ -103,6 +113,7 @@ export default function EncodingTool({ tool }: { tool: ToolDefinition }) {
             onClick={() => {
               setInput(output);
               setOutput(input);
+              setError(null);
             }}
             className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium dark:border-zinc-700"
           >
@@ -117,9 +128,16 @@ export default function EncodingTool({ tool }: { tool: ToolDefinition }) {
           className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium disabled:opacity-40 dark:border-zinc-700"
         >
           {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-          {copied ? 'Copied' : 'Copy Output'}
+          {copied ? 'Copied' : failed ? 'Copy failed' : 'Copy Output'}
         </button>
       </div>
+
+      {tool.id === 'base64-encoder' && (
+        <label className="flex items-center gap-1.5 text-xs">
+          <input type="checkbox" checked={urlSafe} onChange={(e) => setUrlSafe(e.target.checked)} />
+          URL-safe Base64 when encoding (- and _, no padding)
+        </label>
+      )}
 
       {error && <p className="text-xs text-red-600">{error}</p>}
 

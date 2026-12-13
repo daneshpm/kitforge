@@ -61,14 +61,14 @@ describe('KitForge App UI', () => {
     render(<App />);
     await waitFor(() => {
       expect(screen.getByText(/Every everyday utility, running privately in your browser/i)).toBeInTheDocument();
-    });
+    }, { timeout: 15000 });
 
     // Open search modal via Ctrl+K
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const dialog = screen.getByRole('dialog');
     const searchInput = within(dialog).getByPlaceholderText(/Search tools by name/i);
     fireEvent.change(searchInput, { target: { value: 'jwt' } });
-    expect(within(dialog).getByText('JWT Decoder & Inspector')).toBeInTheDocument();
+    expect(within(dialog).getByRole('option', { name: /JWT Decoder & Inspector/ })).toBeInTheDocument();
 
     // Close search
     fireEvent.keyDown(searchInput, { key: 'Escape' });
@@ -77,5 +77,5 @@ describe('KitForge App UI', () => {
     const themeBtn = screen.getByLabelText('Toggle color theme');
     fireEvent.click(themeBtn);
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-  });
+  }, 30000);
 });

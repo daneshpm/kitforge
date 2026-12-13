@@ -15,7 +15,7 @@ export default function ResumeBuilderTool() {
   const [skills, setSkills] = useState('TypeScript, React, Next.js, Tailwind CSS, WebAssembly, Node.js, Testing');
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 print:block">
       <div className="no-print space-y-3.5 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900/70">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">Resume Details</h2>
@@ -81,7 +81,7 @@ export default function ResumeBuilderTool() {
       </div>
 
       {/* ATS Clean Preview */}
-      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-zinc-900 shadow-xs">
+      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-zinc-900 shadow-xs print:rounded-none print:border-0 print:p-0 print:shadow-none">
         <h1 className="text-2xl font-bold tracking-tight">{name}</h1>
         <div className="text-sm font-semibold text-indigo-700">{role}</div>
         <div className="mt-1 text-xs text-zinc-500">{contact}</div>

@@ -18,14 +18,22 @@ export default function SocialImageMakerTool() {
   const [headline, setHeadline] = useState('Build Faster in Your Browser');
   const [subtext, setSubtext] = useState('Zero Uploads • Privacy-First Toolkit');
   const [bgImage, setBgImage] = useState<HTMLImageElement | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  useStagedFiles(async (files) => {
-    if (files[0]) {
-      const { img } = await loadImageFromFile(files[0]);
+  const loadBg = async (files: File[]) => {
+    if (!files[0]) return;
+    try {
+      const { img, url } = await loadImageFromFile(files[0]);
+      URL.revokeObjectURL(url);
+      setError(null);
       setBgImage(img);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load image.');
     }
-  });
+  };
+
+  useStagedFiles(loadBg);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -46,22 +54,66 @@ export default function SocialImageMakerTool() {
       ctx.fillRect(0, 0, preset.w, preset.h);
     }
 
-    ctx.fillStyle = '#ffffff';
+    const maxWidth = preset.w * 0.86;
+    const wrap = (text: string): string[] => {
+      const lines: string[] = [];
+      for (const para of text.split('\n')) {
+        let line = '';
+        for (const word of para.split(/\s+/).filter(Boolean)) {
+          const test = line ? `${line} ${word}` : word;
+          if (line && ctx.measureText(test).width > maxWidth) {
+            lines.push(line);
+            line = word;
+          } else line = test;
+        }
+        lines.push(line);
+      }
+      return lines.length > 1 ? lines.filter(Boolean) : lines;
+    };
+
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const titleSize = Math.round(preset.w * 0.055);
+    let titleSize = Math.round(Math.min(preset.w * 0.055, preset.h * 0.12));
+    const subSize = () => Math.round(titleSize * 0.48);
+    let titleLines: string[] = [];
+    let subLines: string[] = [];
+    // Shrink the type until the whole block fits the canvas height.
+    for (let attempt = 0; attempt < 12; attempt++) {
+      ctx.font = `bold ${titleSize}px Inter, sans-serif`;
+      titleLines = wrap(headline);
+      ctx.font = `500 ${subSize()}px Inter, sans-serif`;
+      subLines = wrap(subtext);
+      const total = titleLines.length * titleSize * 1.2 + (subLines.length ? subLines.length * subSize() * 1.3 + titleSize * 0.4 : 0);
+      if (total <= preset.h * 0.9 || titleSize <= 12) break;
+      titleSize = Math.round(titleSize * 0.88);
+    }
+    const blockH =
+      titleLines.length * titleSize * 1.2 +
+      (subLines.length ? subLines.length * subSize() * 1.3 + titleSize * 0.4 : 0);
+    let y = (preset.h - blockH) / 2;
+    ctx.fillStyle = '#ffffff';
     ctx.font = `bold ${titleSize}px Inter, sans-serif`;
-    ctx.fillText(headline, preset.w / 2, preset.h / 2 - titleSize * 0.4);
-
+    for (const l of titleLines) {
+      ctx.fillText(l, preset.w / 2, y + titleSize * 0.6);
+      y += titleSize * 1.2;
+    }
+    y += titleSize * 0.4;
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.font = `500 ${Math.round(titleSize * 0.48)}px Inter, sans-serif`;
-    ctx.fillText(subtext, preset.w / 2, preset.h / 2 + titleSize * 0.7);
+    ctx.font = `500 ${subSize()}px Inter, sans-serif`;
+    for (const l of subLines) {
+      ctx.fillText(l, preset.w / 2, y + subSize() * 0.65);
+      y += subSize() * 1.3;
+    }
   }, [preset, bgColor, headline, subtext, bgImage]);
 
   const exportPng = async () => {
     if (!canvasRef.current) return;
-    const blob = await canvasToBlob(canvasRef.current, 'image/png');
-    downloadBlob(blob, `${preset.id}-${preset.w}x${preset.h}.png`);
+    try {
+      const blob = await canvasToBlob(canvasRef.current, 'image/png');
+      downloadBlob(blob, `${preset.id}-${preset.w}x${preset.h}.png`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Export failed.');
+    }
   };
 
   return (
@@ -116,14 +168,19 @@ export default function SocialImageMakerTool() {
           compact
           accept="image/*"
           acceptedMimeTypes={['image/*']}
-          onFiles={async (files) => {
-            if (files[0]) {
-              const { img } = await loadImageFromFile(files[0]);
-              setBgImage(img);
-            }
-          }}
+          onFiles={loadBg}
           label="Optional: Drop background image"
         />
+        {bgImage && (
+          <button
+            type="button"
+            onClick={() => setBgImage(null)}
+            className="text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+          >
+            Remove background image
+          </button>
+        )}
+        {error && <p className="text-xs text-red-600">{error}</p>}
 
         <button
           type="button"

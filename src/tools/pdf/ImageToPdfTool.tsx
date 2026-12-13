@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
-import { Download, Loader2, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Loader2, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useStagedFiles } from '../../hooks/useStagedFiles';
 import { downloadBlob, formatBytes, readFileAsArrayBuffer } from '../../utils/fileUtils';
@@ -21,49 +21,77 @@ export default function ImageToPdfTool() {
 
   useStagedFiles(addFiles);
 
+  const move = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= files.length) return;
+    const next = [...files];
+    [next[idx], next[target]] = [next[target], next[idx]];
+    setFiles(next);
+  };
+
+  const sniff = (file: File): 'jpg' | 'png' | 'other' => {
+    const name = file.name.toLowerCase();
+    if (file.type === 'image/jpeg' || /\.jpe?g$/.test(name)) return 'jpg';
+    if (file.type === 'image/png' || name.endsWith('.png')) return 'png';
+    return 'other';
+  };
+
+  const rasterToPng = async (file: File): Promise<ArrayBuffer> => {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      await new Promise<void>((res, rej) => {
+        img.onload = () => res();
+        img.onerror = () => rej(new Error(`Could not decode ${file.name}`));
+        img.src = url;
+      });
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext('2d')!.drawImage(img, 0, 0);
+      const pngBlob = await new Promise<Blob>((res, rej) =>
+        canvas.toBlob((b) => (b ? res(b) : rej(new Error(`Could not convert ${file.name}`))), 'image/png')
+      );
+      return await pngBlob.arrayBuffer();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+
   const buildPdf = async () => {
     if (files.length === 0) return;
     setBuilding(true);
     setError(null);
     try {
       const pdf = await PDFDocument.create();
+      const m = Math.max(0, margin);
       for (const file of files) {
-        let bytes = await readFileAsArrayBuffer(file);
+        const kind = sniff(file);
+        const bytes = await readFileAsArrayBuffer(file);
         let embedded;
-        if (file.type === 'image/jpeg') {
-          embedded = await pdf.embedJpg(bytes);
-        } else if (file.type === 'image/png') {
-          embedded = await pdf.embedPng(bytes);
-        } else {
-          // Convert WebP/other to PNG via canvas
-          const url = URL.createObjectURL(file);
-          const img = new Image();
-          await new Promise<void>((res, rej) => {
-            img.onload = () => res();
-            img.onerror = () => rej(new Error(`Could not decode ${file.name}`));
-            img.src = url;
-          });
-          const canvas = document.createElement('canvas');
-          canvas.width = img.naturalWidth;
-          canvas.height = img.naturalHeight;
-          canvas.getContext('2d')!.drawImage(img, 0, 0);
-          URL.revokeObjectURL(url);
-          const pngBlob = await new Promise<Blob>((res) => canvas.toBlob((b) => res(b!), 'image/png'));
-          bytes = await pngBlob.arrayBuffer();
-          embedded = await pdf.embedPng(bytes);
+        try {
+          if (kind === 'jpg') embedded = await pdf.embedJpg(bytes);
+          else if (kind === 'png') embedded = await pdf.embedPng(bytes);
+          else embedded = await pdf.embedPng(await rasterToPng(file));
+        } catch (embedErr) {
+          // Unusual JPEG/PNG variants: fall back to a canvas re-encode.
+          if (kind === 'other') throw embedErr;
+          embedded = await pdf.embedPng(await rasterToPng(file));
         }
 
         const iw = embedded.width;
         const ih = embedded.height;
 
         if (pageSize === 'fit') {
-          const page = pdf.addPage([iw + margin * 2, ih + margin * 2]);
-          page.drawImage(embedded, { x: margin, y: margin, width: iw, height: ih });
+          const page = pdf.addPage([iw + m * 2, ih + m * 2]);
+          page.drawImage(embedded, { x: m, y: m, width: iw, height: ih });
         } else {
-          const [pw, ph] = pageSize === 'a4' ? [595.28, 841.89] : [612, 792];
+          const [bw, bh] = pageSize === 'a4' ? [595.28, 841.89] : [612, 792];
+          // Use landscape pages for landscape images so they are not shrunk needlessly.
+          const [pw, ph] = iw > ih ? [bh, bw] : [bw, bh];
           const page = pdf.addPage([pw, ph]);
-          const maxW = pw - margin * 2;
-          const maxH = ph - margin * 2;
+          const maxW = Math.max(1, pw - m * 2);
+          const maxH = Math.max(1, ph - m * 2);
           const ratio = Math.min(maxW / iw, maxH / ih);
           const dw = iw * ratio;
           const dh = ih * ratio;
@@ -74,10 +102,10 @@ export default function ImageToPdfTool() {
             height: dh,
           });
         }
-        recordProcessedFile(file, 'image-to-pdf');
       }
 
       const out = await pdf.save();
+      files.forEach((f) => recordProcessedFile(f, 'image-to-pdf'));
       downloadBlob(new Blob([new Uint8Array(out)], { type: 'application/pdf' }), 'images-combined.pdf');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create PDF.');
@@ -116,7 +144,8 @@ export default function ImageToPdfTool() {
                 min={0}
                 max={100}
                 value={margin}
-                onChange={(e) => setMargin(Number(e.target.value) || 0)}
+                onChange={(e) => setMargin(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+                aria-label="Margin in points"
                 className="w-20 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-800"
                 title="Margin (pt)"
               />
@@ -132,13 +161,34 @@ export default function ImageToPdfTool() {
                 <span className="truncate font-medium">
                   {i + 1}. {f.name} ({formatBytes(f.size)})
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setFiles(files.filter((_, idx) => idx !== i))}
-                  className="text-zinc-400 hover:text-red-500"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="ml-2 flex shrink-0 items-center gap-1 text-zinc-400">
+                  <button
+                    type="button"
+                    disabled={i === 0}
+                    onClick={() => move(i, -1)}
+                    aria-label="Move up"
+                    className="rounded p-1 hover:bg-zinc-200 disabled:opacity-30 dark:hover:bg-zinc-700"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={i === files.length - 1}
+                    onClick={() => move(i, 1)}
+                    aria-label="Move down"
+                    className="rounded p-1 hover:bg-zinc-200 disabled:opacity-30 dark:hover:bg-zinc-700"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFiles(files.filter((_, idx) => idx !== i))}
+                    aria-label="Remove"
+                    className="rounded p-1 hover:text-red-500"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
@@ -148,11 +198,11 @@ export default function ImageToPdfTool() {
           <button
             type="button"
             onClick={buildPdf}
-            disabled={building}
+            disabled={building || files.length === 0}
             className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
           >
             {building ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-            Generate PDF
+            {building ? 'Generating...' : 'Generate PDF'}
           </button>
         </div>
       )}

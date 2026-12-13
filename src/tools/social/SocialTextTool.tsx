@@ -14,24 +14,34 @@ export default function SocialTextTool() {
   const [keywords, setKeywords] = useState('webdev, privacy, productivity, opensource');
   const [copied, setCopied] = useState(false);
 
-  const formattedTags = keywords
-    .split(/[,\s]+/)
-    .map((k) => k.trim().replace(/^#+/, ''))
-    .filter(Boolean)
+  const formattedTags = Array.from(
+    new Set(
+      keywords
+        .split(/[,\s]+/)
+        .map((k) => k.trim().replace(/^#+/, ''))
+        .filter(Boolean)
+    )
+  )
     .map((k) => `#${k}`)
     .join(' ');
 
+  const [copyFailed, setCopyFailed] = useState(false);
   const copyAll = async () => {
-    await copyToClipboard(`${caption}\n\n${formattedTags}`.trim());
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    const ok = await copyToClipboard(`${caption}\n\n${formattedTags}`.trim());
+    setCopyFailed(!ok);
+    setCopied(ok);
+    setTimeout(() => {
+      setCopied(false);
+      setCopyFailed(false);
+    }, 1500);
   };
+  const charCount = Array.from(caption).length;
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {PLATFORMS.map((p) => {
-          const remaining = p.limit - caption.length;
+          const remaining = p.limit - charCount;
           return (
             <div key={p.name} className="rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800 dark:bg-zinc-900/70">
               <div className="text-xs font-medium text-zinc-500">{p.name}</div>
@@ -40,7 +50,7 @@ export default function SocialTextTool() {
                   remaining < 0 ? 'text-red-600' : 'text-zinc-900 dark:text-zinc-50'
                 }`}
               >
-                {caption.length} / {p.limit}
+                {charCount} / {p.limit}
               </div>
             </div>
           );
@@ -75,7 +85,7 @@ export default function SocialTextTool() {
           className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700"
         >
           {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-          {copied ? 'Copied Post + Hashtags' : 'Copy Post + Hashtags'}
+          {copied ? 'Copied Post + Hashtags' : copyFailed ? 'Copy failed' : 'Copy Post + Hashtags'}
         </button>
       </div>
     </div>

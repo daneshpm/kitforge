@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import { useApp } from '../../context/AppContext';
 import { useStagedFiles } from '../../hooks/useStagedFiles';
 import { formatBytes, readFileAsArrayBuffer } from '../../utils/fileUtils';
-import { pdfjsLib } from '../../utils/pdfUtils';
 import { FileDropzone } from '../../components/ui/FileDropzone';
+import { friendlyPdfError } from './pdfErrors';
+import { usePdfPassword } from './usePdfPassword';
 
 export default function PdfViewerTool() {
   const { recordProcessedFile } = useApp();
+  const pw = usePdfPassword();
   const [file, setFile] = useState<File | null>(null);
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [pageNum, setPageNum] = useState(1);
@@ -16,6 +18,7 @@ export default function PdfViewerTool() {
   const [scale, setScale] = useState(1.25);
   const [error, setError] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const taskRef = useRef<PDFDocumentLoadingTask | null>(null);
 
   const loadPdf = async (files: File[]) => {
     const f = files[0];
@@ -23,14 +26,16 @@ export default function PdfViewerTool() {
     setError(null);
     try {
       const buf = await readFileAsArrayBuffer(f);
-      const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
-      setFile(f);
+      const { task, doc: docPromise } = pw.open(new Uint8Array(buf), f.name);
+      const doc = await docPromise;
+      taskRef.current = task;
       setPdfDoc(doc);
+      setFile(f);
       setNumPages(doc.numPages);
       setPageNum(1);
       recordProcessedFile(f, 'pdf-viewer');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to open PDF.');
+      setError(friendlyPdfError(err, f.name, 'Failed to open PDF.'));
     }
   };
 
@@ -39,19 +44,46 @@ export default function PdfViewerTool() {
   useEffect(() => {
     if (!pdfDoc || !canvasRef.current) return;
     let cancelled = false;
-    pdfDoc.getPage(pageNum).then((page) => {
-      if (cancelled || !canvasRef.current) return;
-      const viewport = page.getViewport({ scale });
-      const canvas = canvasRef.current;
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      const ctx = canvas.getContext('2d')!;
-      page.render({ canvasContext: ctx, viewport, canvas }).promise.catch(() => {});
-    });
+    let task: { cancel: () => void } | null = null;
+    pdfDoc
+      .getPage(pageNum)
+      .then((page) => {
+        const canvas = canvasRef.current;
+        if (cancelled || !canvas) return;
+        const viewport = page.getViewport({ scale });
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+        const ctx = canvas.getContext('2d')!;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const renderTask = page.render({
+          canvasContext: ctx,
+          viewport,
+          canvas,
+          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+        });
+        task = renderTask;
+        return renderTask.promise;
+      })
+      .catch((err: unknown) => {
+        if ((err as { name?: string })?.name === 'RenderingCancelledException') return;
+        if (!cancelled) setError(friendlyPdfError(err, undefined, 'Failed to render page.'));
+      });
     return () => {
       cancelled = true;
+      task?.cancel();
     };
   }, [pdfDoc, pageNum, scale]);
+
+  useEffect(() => {
+    const task = taskRef.current;
+    return () => {
+      void task?.destroy();
+    };
+  }, [pdfDoc]);
 
   return (
     <div className="space-y-4">
@@ -118,6 +150,8 @@ export default function PdfViewerTool() {
                 onClick={() => {
                   setFile(null);
                   setPdfDoc(null);
+                  setNumPages(0);
+                  setError(null);
                 }}
                 className="ml-2 rounded-lg border border-zinc-200 p-1.5 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300"
                 aria-label="Reset"
@@ -133,6 +167,7 @@ export default function PdfViewerTool() {
         </div>
       )}
 
+      {pw.prompt}
       {error && <p className="text-xs text-red-600">{error}</p>}
     </div>
   );

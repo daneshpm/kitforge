@@ -11,8 +11,28 @@ function detectMagicSignature(bytes: Uint8Array): string {
   if (hex.startsWith('25 50 44 46')) return 'PDF Document (%PDF)';
   if (hex.startsWith('50 4B 03 04')) return 'ZIP / Office OpenXML (PK)';
   if (hex.startsWith('47 49 46 38')) return 'GIF Image (GIF8)';
-  if (hex.startsWith('52 49 46 46')) return 'RIFF Container (WAV / WebP / AVI)';
-  if (hex.startsWith('49 44 33') || hex.startsWith('FF FB')) return 'MP3 Audio';
+  if (hex.startsWith('52 49 46 46')) {
+    const sub = String.fromCharCode(...bytes.slice(8, 12));
+    if (sub === 'WEBP') return 'WebP Image (RIFF/WEBP)';
+    if (sub === 'WAVE') return 'WAV Audio (RIFF/WAVE)';
+    if (sub.startsWith('AVI')) return 'AVI Video (RIFF/AVI)';
+    return 'RIFF Container';
+  }
+  if (hex.startsWith('49 44 33') || hex.startsWith('FF FB') || hex.startsWith('FF F3') || hex.startsWith('FF F2')) {
+    return 'MP3 Audio';
+  }
+  if (String.fromCharCode(...bytes.slice(4, 8)) === 'ftyp') return 'MP4 / QuickTime / ISO Media (ftyp)';
+  if (hex.startsWith('1A 45 DF A3')) return 'Matroska / WebM Video';
+  if (hex.startsWith('4F 67 67 53')) return 'Ogg Container (OggS)';
+  if (hex.startsWith('66 4C 61 43')) return 'FLAC Audio';
+  if (hex.startsWith('1F 8B')) return 'GZIP Archive (1F 8B)';
+  if (hex.startsWith('37 7A BC AF')) return '7-Zip Archive';
+  if (hex.startsWith('52 61 72 21')) return 'RAR Archive';
+  if (hex.startsWith('42 4D')) return 'BMP Image (BM)';
+  if (hex.startsWith('49 49 2A 00') || hex.startsWith('4D 4D 00 2A')) return 'TIFF Image';
+  if (hex.startsWith('7F 45 4C 46')) return 'ELF Executable';
+  if (hex.startsWith('4D 5A')) return 'Windows Executable (MZ)';
+  if (hex.startsWith('53 51 4C 69')) return 'SQLite Database';
   return `Signature: ${hex}`;
 }
 
@@ -28,9 +48,15 @@ export default function FileInspectorTool() {
     hexPreview: string;
   } | null>(null);
 
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
   const inspect = async (files: File[]) => {
     const f = files[0];
     if (!f) return;
+    setBusy(true);
+    setError(null);
+    try {
     const buf = await readFileAsArrayBuffer(f);
     const bytes = new Uint8Array(buf);
     const digest = await crypto.subtle.digest('SHA-256', buf);
@@ -47,6 +73,12 @@ export default function FileInspectorTool() {
       sha256,
       hexPreview,
     });
+    } catch (err) {
+      setInfo(null);
+      setError(err instanceof Error ? err.message : 'Could not read file.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   useStagedFiles(inspect);
@@ -55,6 +87,8 @@ export default function FileInspectorTool() {
     <div className="space-y-6">
       <FileDropzone compact onFiles={inspect} label="Drop any file to inspect magic bytes, metadata & SHA-256" />
 
+      {busy && <p className="text-xs text-zinc-500">Reading and hashing file…</p>}
+      {error && <p className="text-xs text-red-600">{error}</p>}
       {info && (
         <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900/70">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

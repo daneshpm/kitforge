@@ -1,28 +1,28 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
-import { copyToClipboard } from '../../utils/fileUtils';
+import { useCopy } from '../developer/useCopy';
 
 export default function TextExtractorTool() {
   const [input, setInput] = useState(
     'Visit https://kitforge.local or https://example.com/docs. Reach us at hello@kitforge.local or support@example.org.'
   );
   const [mode, setMode] = useState<'urls' | 'emails' | 'numbers'>('urls');
-  const [copied, setCopied] = useState(false);
+  const [unique, setUnique] = useState(true);
+  const { copied, failed, copy } = useCopy();
 
   const extracted = useMemo(() => {
     const patterns = {
-      urls: /https?:\/\/[^\s<>"')]+/gi,
+      urls: /\b(?:https?:\/\/|www\.)[^\s<>"')]+/gi,
       emails: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g,
-      numbers: /-?\d+(?:\.\d+)?/g,
+      numbers: /-?\d+(?:,\d{3})*(?:\.\d+)?/g,
     };
-    const matches = input.match(patterns[mode]) ?? [];
-    return Array.from(new Set(matches));
-  }, [input, mode]);
+    let matches: string[] = input.match(patterns[mode]) ?? [];
+    if (mode === 'urls') matches = matches.map((u) => u.replace(/[.,;:!?'"\]}]+$/, ''));
+    return unique ? Array.from(new Set(matches)) : matches;
+  }, [input, mode, unique]);
 
-  const handleCopy = async () => {
-    await copyToClipboard(extracted.join('\n'));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  const handleCopy = () => {
+    void copy(extracted.join('\n'));
   };
 
   return (
@@ -45,6 +45,10 @@ export default function TextExtractorTool() {
           ))}
         </div>
 
+        <label className="ml-auto flex items-center gap-1.5 text-xs">
+          <input type="checkbox" checked={unique} onChange={(e) => setUnique(e.target.checked)} />
+          Unique only
+        </label>
         <button
           type="button"
           onClick={handleCopy}
@@ -52,7 +56,7 @@ export default function TextExtractorTool() {
           className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium disabled:opacity-40 dark:border-zinc-700"
         >
           {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-          Copy ({extracted.length})
+          {failed ? 'Copy failed' : copied ? 'Copied' : 'Copy'} ({extracted.length})
         </button>
       </div>
 

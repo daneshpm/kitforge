@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, Lock, RotateCcw, Unlock } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useStagedFiles } from '../../hooks/useStagedFiles';
@@ -14,12 +14,33 @@ export default function ImageResizerTool() {
   const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(0);
   const [lockAspect, setLockAspect] = useState(true);
-  const [result, setResult] = useState<{ blob: Blob; url: string } | null>(null);
+  const [result, setResult] = useState<{ blob: Blob; url: string; w: number; h: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const urlsRef = useRef<{ preview: string | null; result: string | null }>({ preview: null, result: null });
+  useEffect(
+    () => () => {
+      if (urlsRef.current.preview) URL.revokeObjectURL(urlsRef.current.preview);
+      if (urlsRef.current.result) URL.revokeObjectURL(urlsRef.current.result);
+    },
+    []
+  );
 
   const handleFiles = async (files: File[]) => {
     const f = files[0];
     if (!f) return;
-    const { img, url } = await loadImageFromFile(f);
+    let loaded: Awaited<ReturnType<typeof loadImageFromFile>>;
+    try {
+      loaded = await loadImageFromFile(f);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load image.');
+      return;
+    }
+    const { img, url } = loaded;
+    setError(null);
+    if (urlsRef.current.preview) URL.revokeObjectURL(urlsRef.current.preview);
+    if (urlsRef.current.result) URL.revokeObjectURL(urlsRef.current.result);
+    urlsRef.current = { preview: url, result: null };
     setFile(f);
     setPreviewUrl(url);
     setOrigDims({ w: img.naturalWidth, h: img.naturalHeight });
@@ -49,12 +70,16 @@ export default function ImageResizerTool() {
     setHeight(Math.max(1, Math.round(origDims.h * pct)));
   };
 
+  const MAX_DIM = 16384;
   const resize = async () => {
-    if (!file || !previewUrl) return;
+    if (!file || !previewUrl || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
     const { img, url } = await loadImageFromFile(file);
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, width);
-    canvas.height = Math.max(1, height);
+    canvas.width = Math.min(MAX_DIM, Math.max(1, Math.round(width)));
+    canvas.height = Math.min(MAX_DIM, Math.max(1, Math.round(height)));
     const ctx = canvas.getContext('2d')!;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
@@ -64,13 +89,23 @@ export default function ImageResizerTool() {
     const mime = file.type === 'image/jpeg' || file.type === 'image/webp' ? file.type : 'image/png';
     const blob = await canvasToBlob(canvas, mime, 0.92);
     recordProcessedFile(file, 'image-resizer');
-    setResult({ blob, url: URL.createObjectURL(blob) });
+    if (urlsRef.current.result) URL.revokeObjectURL(urlsRef.current.result);
+    const resultUrl = URL.createObjectURL(blob);
+    urlsRef.current.result = resultUrl;
+    setResult({ blob, url: resultUrl, w: canvas.width, h: canvas.height });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Resize failed.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const reset = () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     if (result?.url) URL.revokeObjectURL(result.url);
+    urlsRef.current = { preview: null, result: null };
     setFile(null);
+    setError(null);
     setPreviewUrl(null);
     setResult(null);
   };
@@ -78,13 +113,16 @@ export default function ImageResizerTool() {
   return (
     <div className="space-y-6">
       {!file ? (
-        <FileDropzone
-          accept="image/*"
-          acceptedMimeTypes={['image/*']}
-          acceptedExtensions={['.png', '.jpg', '.jpeg', '.webp']}
-          onFiles={handleFiles}
-          label="Drop an image to resize"
-        />
+        <div className="space-y-3">
+          <FileDropzone
+            accept="image/*"
+            acceptedMimeTypes={['image/*']}
+            acceptedExtensions={['.png', '.jpg', '.jpeg', '.webp']}
+            onFiles={handleFiles}
+            label="Drop an image to resize"
+          />
+          {error && <p className="text-xs text-red-600">{error}</p>}
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900/70">
@@ -106,7 +144,7 @@ export default function ImageResizerTool() {
                 <input
                   type="number"
                   min={1}
-                  max={10000}
+                  max={16384}
                   value={width}
                   onChange={(e) => updateWidth(Number(e.target.value) || 1)}
                   className="mt-1 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-800"
@@ -117,7 +155,7 @@ export default function ImageResizerTool() {
                 <input
                   type="number"
                   min={1}
-                  max={10000}
+                  max={16384}
                   value={height}
                   onChange={(e) => updateHeight(Number(e.target.value) || 1)}
                   className="mt-1 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-800"
@@ -149,6 +187,7 @@ export default function ImageResizerTool() {
               <button
                 type="button"
                 onClick={resize}
+                disabled={busy}
                 className="flex-1 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
               >
                 Resize Image
@@ -164,6 +203,7 @@ export default function ImageResizerTool() {
           </div>
 
           <div className="space-y-4 lg:col-span-2">
+            {error && file && <p className="text-xs text-red-600">{error}</p>}
             <div className="flex min-h-[300px] items-center justify-center rounded-xl border border-zinc-200 bg-zinc-100/60 p-4 dark:border-zinc-800 dark:bg-zinc-900">
               <img
                 src={result ? result.url : previewUrl ?? ''}
@@ -175,7 +215,7 @@ export default function ImageResizerTool() {
             {result && (
               <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 dark:border-emerald-900/50 dark:bg-emerald-950/30">
                 <span className="text-xs font-medium text-emerald-800 dark:text-emerald-300">
-                  Resized to {width} × {height} px ({formatBytes(result.blob.size)})
+                  Resized to {result.w} × {result.h} px ({formatBytes(result.blob.size)})
                 </span>
                 <button
                   type="button"

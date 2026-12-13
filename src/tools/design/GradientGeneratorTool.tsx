@@ -19,9 +19,10 @@ export default function GradientGeneratorTool() {
   const fullCss = `background: ${cssValue};`;
 
   const handleCopy = async () => {
-    await copyToClipboard(fullCss);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    if (await copyToClipboard(fullCss)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }
   };
 
   return (

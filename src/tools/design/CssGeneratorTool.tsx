@@ -16,9 +16,10 @@ export default function CssGeneratorTool() {
   const cssCode = `border-radius: ${radius}px;\nbox-shadow: ${boxShadow};`;
 
   const handleCopy = async () => {
-    await copyToClipboard(cssCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    if (await copyToClipboard(cssCode)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }
   };
 
   return (
@@ -81,7 +82,7 @@ export default function CssGeneratorTool() {
                 min={12}
                 max={24}
                 value={baseFont}
-                onChange={(e) => setBaseFont(Number(e.target.value) || 16)}
+                onChange={(e) => setBaseFont(Number(e.target.value) || 0)}
                 className="ml-1.5 w-16 rounded border border-zinc-200 bg-zinc-50 px-2 py-1 dark:border-zinc-700 dark:bg-zinc-800"
               />
             </label>
@@ -100,7 +101,7 @@ export default function CssGeneratorTool() {
         </div>
         <div className="space-y-2">
           {[4, 3, 2, 1, 0, -1].map((step) => {
-            const px = Math.round(baseFont * Math.pow(scaleRatio, step));
+            const px = Math.round(Math.min(24, Math.max(8, baseFont)) * Math.pow(scaleRatio, step));
             return (
               <div key={step} className="flex items-baseline gap-4 border-b border-zinc-100 pb-1.5 dark:border-zinc-800">
                 <span className="w-16 shrink-0 font-mono text-xs text-zinc-400">{px}px</span>

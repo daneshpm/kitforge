@@ -1,32 +1,35 @@
-# React + TypeScript + Vite
+# KitForge
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A privacy-first suite of 320 browser utilities — images, PDFs, developer tools, data, text, design, utilities,
+business, security, files, media, social and career. **Everything runs locally in the browser; nothing is uploaded.**
 
-Currently, two official plugins are available:
+## Develop
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev      # http://localhost:5173
+npm run lint     # oxlint
+npm test         # vitest
+npm run build    # typecheck + production build into dist/
+npm run preview  # serve the production build
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Stack
+
+React 19, TypeScript, Vite, Tailwind CSS 4, React Router. Heavy libraries (pdf-lib, pdf.js, JSZip, PapaParse, …)
+are code-split and loaded only when a tool needs them.
+
+## Adding a tool
+
+1. Create the component in `src/tools/<category>/`.
+2. Register it in `src/registry/tools.ts` (id, route, category, tags, lazy component).
+
+## Deploy
+
+The app is a static single-page site. `vercel.json` already contains the SPA rewrite and caching headers.
+
+```bash
+npx vercel --prod
+```
+
+Any static host works (Netlify, Cloudflare Pages, GitHub Pages) as long as unknown paths fall back to `index.html`.

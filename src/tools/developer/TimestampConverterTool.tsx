@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 
+function toLocalInput(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
 export default function TimestampConverterTool() {
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const [epochInput, setEpochInput] = useState(() => String(Math.floor(Date.now() / 1000)));
-  const [dateInput, setDateInput] = useState(() => new Date().toISOString().slice(0, 19));
+  const [dateInput, setDateInput] = useState(() => toLocalInput(new Date()));
 
   useEffect(() => {
     const id = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
@@ -14,12 +19,14 @@ export default function TimestampConverterTool() {
   const parsedEpoch = (() => {
     const n = Number(epochInput.trim());
     if (!Number.isFinite(n) || epochInput.trim() === '') return null;
-    const ms = Math.abs(n) > 1e12 ? n : n * 1000;
+    // heuristic: >= 1e11 magnitude is milliseconds (covers dates after 1973 in ms), otherwise seconds
+    const ms = Math.abs(n) >= 1e11 ? n : n * 1000;
     const d = new Date(ms);
     return Number.isNaN(d.getTime()) ? null : d;
   })();
 
   const parsedDateEpoch = (() => {
+    if (!dateInput) return null;
     const d = new Date(dateInput);
     return Number.isNaN(d.getTime()) ? null : Math.floor(d.getTime() / 1000);
   })();
@@ -59,7 +66,9 @@ export default function TimestampConverterTool() {
               </div>
               <div className="flex justify-between rounded bg-zinc-50 px-3 py-2 dark:bg-zinc-800/60">
                 <span className="text-zinc-500">Local Time</span>
-                <span className="font-mono font-medium">{parsedEpoch.toLocaleString()}</span>
+                <span className="font-mono font-medium">
+                  {parsedEpoch.toLocaleString()} ({Intl.DateTimeFormat().resolvedOptions().timeZone})
+                </span>
               </div>
               <div className="flex justify-between rounded bg-zinc-50 px-3 py-2 dark:bg-zinc-800/60">
                 <span className="text-zinc-500">Milliseconds</span>
@@ -72,13 +81,15 @@ export default function TimestampConverterTool() {
         </div>
 
         <div className="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900/70">
-          <h2 className="text-sm font-semibold">ISO / Local Date → Unix Timestamp</h2>
+          <h2 className="text-sm font-semibold">Local Date → Unix Timestamp</h2>
           <input
             type="datetime-local"
+            step={1}
             value={dateInput}
             onChange={(e) => setDateInput(e.target.value)}
             className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-sm dark:border-zinc-700 dark:bg-zinc-800"
           />
+          {parsedDateEpoch === null && <p className="text-xs text-red-500">Pick a valid date and time.</p>}
           {parsedDateEpoch !== null && (
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between rounded bg-zinc-50 px-3 py-2 dark:bg-zinc-800/60">

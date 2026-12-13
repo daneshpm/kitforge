@@ -5,6 +5,7 @@ import { useApp } from '../../context/AppContext';
 import { useStagedFiles } from '../../hooks/useStagedFiles';
 import { downloadBlob, formatBytes, readFileAsArrayBuffer } from '../../utils/fileUtils';
 import { FileDropzone } from '../../components/ui/FileDropzone';
+import { friendlyPdfError } from './pdfErrors';
 
 export default function PdfMergeTool() {
   const { recordProcessedFile } = useApp();
@@ -38,15 +39,20 @@ export default function PdfMergeTool() {
       const merged = await PDFDocument.create();
       for (const file of files) {
         const bytes = await readFileAsArrayBuffer(file);
-        const doc = await PDFDocument.load(bytes);
+        let doc: PDFDocument;
+        try {
+          doc = await PDFDocument.load(bytes);
+        } catch (loadErr) {
+          throw new Error(friendlyPdfError(loadErr, file.name));
+        }
         const copied = await merged.copyPages(doc, doc.getPageIndices());
         copied.forEach((p) => merged.addPage(p));
-        recordProcessedFile(file, 'pdf-merge');
       }
       const outBytes = await merged.save();
+      files.forEach((f) => recordProcessedFile(f, 'pdf-merge'));
       downloadBlob(new Blob([new Uint8Array(outBytes)], { type: 'application/pdf' }), 'merged-document.pdf');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to merge PDFs.');
+      setError(friendlyPdfError(err, undefined, 'Failed to merge PDFs.'));
     } finally {
       setMerging(false);
     }
@@ -62,6 +68,7 @@ export default function PdfMergeTool() {
         onFiles={addFiles}
         label="Drop multiple PDF files to merge (in order)"
       />
+      {files.length === 0 && error && <p className="text-xs text-red-600">{error}</p>}
 
       {files.length > 0 && (
         <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900/70">
@@ -69,7 +76,10 @@ export default function PdfMergeTool() {
             <h2 className="text-sm font-semibold">Merge Queue ({files.length} PDFs)</h2>
             <button
               type="button"
-              onClick={() => setFiles([])}
+              onClick={() => {
+                setFiles([]);
+                setError(null);
+              }}
               className="text-xs text-zinc-500 hover:text-red-600"
             >
               Clear all
@@ -119,6 +129,7 @@ export default function PdfMergeTool() {
             ))}
           </ul>
 
+          {files.length < 2 && <p className="text-xs text-zinc-500">Add at least one more PDF to enable merging.</p>}
           {error && <p className="text-xs text-red-600">{error}</p>}
 
           <button

@@ -2,9 +2,15 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="KitForge — Privacy-first browser utility platform. Process images, PDFs, data, code, and documents 100% locally in your browser with zero uploads." />
     <meta name="theme-color" content="#4f46e5" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="KitForge — Local-First Browser Utility Suite" />
+    <meta property="og:description" content="300+ privacy-first tools for images, PDFs, developer work, data, text and more. Everything runs in your browser — no uploads." />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="KitForge — Local-First Browser Utility Suite" />
+    <meta name="twitter:description" content="300+ privacy-first tools that run entirely in your browser." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.json" />
     <title>KitForge — Local-First Browser Utility Suite</title>
@@ -22,6 +28,7 @@
   </head>
   <body class="bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100">
     <div id="root"></div>
+    <noscript><style>#root{display:none}</style><p style="font-family:sans-serif;padding:2rem">KitForge needs JavaScript to run its tools locally in your browser.</p></noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -34,10 +34,11 @@ function encodeWav(audioBuffer: AudioBuffer, startSec: number, endSec: number): 
   writeStr(36, 'data');
   view.setUint32(40, dataSize, true);
 
+  const channels = Array.from({ length: numChannels }, (_, ch) => audioBuffer.getChannelData(ch));
   let offset = 44;
   for (let i = 0; i < length; i++) {
     for (let ch = 0; ch < numChannels; ch++) {
-      const sample = Math.max(-1, Math.min(1, audioBuffer.getChannelData(ch)[startSample + i]));
+      const sample = Math.max(-1, Math.min(1, channels[ch][startSample + i] ?? 0));
       view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
       offset += 2;
     }
@@ -52,18 +53,55 @@ export default function AudioInspectorTool() {
   const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
   const [startSec, setStartSec] = useState(0);
   const [endSec, setEndSec] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const urlRef = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    },
+    []
+  );
 
   const loadAudio = async (files: File[]) => {
     const f = files[0];
     if (!f) return;
-    const buf = await readFileAsArrayBuffer(f);
-    const ctx = new AudioContext();
-    const decoded = await ctx.decodeAudioData(buf);
-    await ctx.close();
+    setLoading(true);
+    setError(null);
+    let decoded: AudioBuffer;
+    try {
+      const buf = await readFileAsArrayBuffer(f);
+      // decodeAudioData resamples to the context rate; for WAV, read the native rate so it is reported/exported faithfully.
+      let nativeRate: number | undefined;
+      const head = new DataView(buf);
+      if (buf.byteLength > 28 && head.getUint32(0) === 0x52494646 && head.getUint32(8) === 0x57415645) {
+        const r = head.getUint32(24, true);
+        if (r >= 8000 && r <= 96000) nativeRate = r;
+      }
+      let ctx: AudioContext;
+      try {
+        ctx = new AudioContext(nativeRate ? { sampleRate: nativeRate } : undefined);
+      } catch {
+        ctx = new AudioContext();
+      }
+      try {
+        decoded = await ctx.decodeAudioData(buf);
+      } finally {
+        await ctx.close();
+      }
+    } catch {
+      setError(`Could not decode "${f.name}". The file may be corrupt or use a codec this browser cannot play.`);
+      setLoading(false);
+      return;
+    }
+    setLoading(false);
 
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    const url = URL.createObjectURL(f);
+    urlRef.current = url;
     setFile(f);
-    setAudioUrl(URL.createObjectURL(f));
+    setAudioUrl(url);
     setAudioBuffer(decoded);
     setStartSec(0);
     setEndSec(Number(decoded.duration.toFixed(2)));
@@ -98,20 +136,31 @@ export default function AudioInspectorTool() {
 
   const exportTrimmedWav = () => {
     if (!audioBuffer || !file) return;
-    const wav = encodeWav(audioBuffer, startSec, endSec);
+    const start = Math.min(Math.max(0, startSec), audioBuffer.duration);
+    const end = Math.min(Math.max(0, endSec), audioBuffer.duration);
+    if (!(end > start)) {
+      setError('End time must be greater than start time.');
+      return;
+    }
+    setError(null);
+    const wav = encodeWav(audioBuffer, start, end);
     downloadBlob(wav, `trimmed-${file.name.replace(/\.[^.]+$/, '')}.wav`);
   };
 
   return (
     <div className="space-y-6">
       {!file ? (
-        <FileDropzone
-          accept="audio/*"
-          acceptedMimeTypes={['audio/*']}
-          acceptedExtensions={['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac']}
-          onFiles={loadAudio}
-          label="Drop an audio file to inspect waveform & trim to WAV"
-        />
+        <div className="space-y-3">
+          <FileDropzone
+            accept="audio/*"
+            acceptedMimeTypes={['audio/*']}
+            acceptedExtensions={['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac']}
+            onFiles={loadAudio}
+            label="Drop an audio file to inspect waveform & trim to WAV"
+          />
+          {loading && <p className="text-xs text-zinc-500">Decoding audio…</p>}
+          {error && <p className="text-xs text-red-600">{error}</p>}
+        </div>
       ) : (
         audioBuffer && (
           <div className="space-y-5 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900/70">
@@ -121,6 +170,9 @@ export default function AudioInspectorTool() {
                 type="button"
                 onClick={() => {
                   if (audioUrl) URL.revokeObjectURL(audioUrl);
+                  urlRef.current = null;
+                  setAudioUrl(null);
+                  setError(null);
                   setFile(null);
                   setAudioBuffer(null);
                 }}
@@ -147,6 +199,7 @@ export default function AudioInspectorTool() {
 
             <canvas ref={canvasRef} width={800} height={140} className="w-full rounded-xl bg-zinc-50 dark:bg-zinc-800/50" />
 
+            {error && <p className="text-xs text-red-600">{error}</p>}
             {audioUrl && <audio controls src={audioUrl} className="w-full" />}
 
             <div className="flex flex-wrap items-end gap-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">

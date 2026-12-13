@@ -1,13 +1,16 @@
 import { Suspense } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { getToolById } from '../registry/tools';
 import { ErrorBoundary } from '../components/ui/ErrorBoundary';
+import { ToolSkeleton } from '../components/layout/PageParts';
 import { ToolShell } from '../components/ui/ToolShell';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
 export default function ToolPage() {
   const { toolId } = useParams<{ toolId: string }>();
   const tool = getToolById(toolId ?? '');
+  useDocumentTitle(tool ? tool.name : 'Tool not found');
 
   if (!tool) {
     return (
@@ -32,14 +35,7 @@ export default function ToolPage() {
   return (
     <ToolShell tool={tool}>
       <ErrorBoundary key={tool.id} fallbackTitle={`Error in ${tool.name}`}>
-        <Suspense
-          fallback={
-            <div className="flex h-64 flex-col items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/60">
-              <Loader2 className="h-6 w-6 animate-spin text-indigo-600 dark:text-indigo-400" />
-              <span className="text-xs text-zinc-500 dark:text-zinc-400">Loading {tool.name}...</span>
-            </div>
-          }
-        >
+        <Suspense fallback={<ToolSkeleton name={tool.name} />}>
           <ToolComponent tool={tool} />
         </Suspense>
       </ErrorBoundary>

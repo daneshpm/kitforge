@@ -3,11 +3,13 @@ import { Check, Copy, Download, Loader2, RotateCcw } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useStagedFiles } from '../../hooks/useStagedFiles';
 import { copyToClipboard, downloadText, readFileAsArrayBuffer } from '../../utils/fileUtils';
-import { pdfjsLib } from '../../utils/pdfUtils';
 import { FileDropzone } from '../../components/ui/FileDropzone';
+import { friendlyPdfError } from './pdfErrors';
+import { usePdfPassword } from './usePdfPassword';
 
 export default function PdfToTextTool() {
   const { recordProcessedFile } = useApp();
+  const pw = usePdfPassword();
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(false);
@@ -18,24 +20,34 @@ export default function PdfToTextTool() {
     const f = files[0];
     if (!f) return;
     setFile(f);
+    setText('');
     setLoading(true);
     setError(null);
     try {
       const buf = await readFileAsArrayBuffer(f);
-      const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+      const { task, doc: docPromise } = pw.open(new Uint8Array(buf), f.name);
+      const doc = await docPromise;
       const chunks: string[] = [];
       for (let i = 1; i <= doc.numPages; i++) {
         const page = await doc.getPage(i);
         const content = await page.getTextContent();
-        const pageText = content.items
-          .map((item) => ('str' in item ? item.str : ''))
-          .join(' ');
-        chunks.push(`--- Page ${i} ---\n${pageText}`);
+        let pageText = '';
+        for (const item of content.items) {
+          if (!('str' in item)) continue;
+          pageText += item.str;
+          pageText += item.hasEOL ? '\n' : item.str && !item.str.endsWith(' ') ? ' ' : '';
+        }
+        chunks.push(`--- Page ${i} ---\n${pageText.trim()}`);
       }
-      setText(chunks.join('\n\n'));
+      await task.destroy();
+      const joined = chunks.join('\n\n');
+      setText(joined);
+      if (!/\S/.test(chunks.map((c) => c.replace(/^--- Page \d+ ---/, '')).join(''))) {
+        setError('No selectable text found. This PDF may be a scan or image-only document (OCR is not supported).');
+      }
       recordProcessedFile(f, 'pdf-to-text');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to extract text from PDF.');
+      setError(friendlyPdfError(err, f.name, 'Failed to extract text from PDF.'));
     } finally {
       setLoading(false);
     }
@@ -44,7 +56,10 @@ export default function PdfToTextTool() {
   useStagedFiles(extract);
 
   const handleCopy = async () => {
-    await copyToClipboard(text);
+    if (!(await copyToClipboard(text))) {
+      setError('Could not copy to the clipboard. Select the text and copy it manually.');
+      return;
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
@@ -67,8 +82,8 @@ export default function PdfToTextTool() {
               <button
                 type="button"
                 onClick={handleCopy}
-                disabled={!text}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium dark:border-zinc-700"
+                disabled={!text || loading}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium disabled:opacity-50 dark:border-zinc-700"
               >
                 {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
                 {copied ? 'Copied' : 'Copy Text'}
@@ -76,8 +91,8 @@ export default function PdfToTextTool() {
               <button
                 type="button"
                 onClick={() => downloadText(text, `${file.name.replace(/\.pdf$/i, '')}.txt`)}
-                disabled={!text}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+                disabled={!text || loading}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
               >
                 <Download className="h-3.5 w-3.5" />
                 Download .TXT
@@ -87,7 +102,10 @@ export default function PdfToTextTool() {
                 onClick={() => {
                   setFile(null);
                   setText('');
+                  setError(null);
                 }}
+                aria-label="Choose another file"
+                title="Choose another file"
                 className="rounded-lg border border-zinc-200 p-1.5 text-zinc-500 dark:border-zinc-700"
               >
                 <RotateCcw className="h-4 w-4" />
@@ -107,7 +125,8 @@ export default function PdfToTextTool() {
               className="w-full rounded-xl border border-zinc-200 bg-white p-4 font-mono text-xs leading-relaxed outline-none dark:border-zinc-800 dark:bg-zinc-900"
             />
           )}
-          {error && <p className="text-xs text-red-600">{error}</p>}
+          {pw.prompt}
+      {error && <p className="text-xs text-red-600">{error}</p>}
         </div>
       )}
     </div>

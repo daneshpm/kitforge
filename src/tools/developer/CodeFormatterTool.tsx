@@ -1,71 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import * as yaml from 'js-yaml';
 import { Check, Copy, Download, Minimize2, Sparkles } from 'lucide-react';
 import { useStagedFiles } from '../../hooks/useStagedFiles';
 import type { ToolDefinition } from '../../types/tool';
-import { copyToClipboard, downloadText, readFileAsText } from '../../utils/fileUtils';
+import { downloadText, readFileAsText } from '../../utils/fileUtils';
+import { useCopy } from './useCopy';
+import { beautifyCss, formatSql, minifyCss, minifyHtml, minifyXml, prettyHtml, prettyMarkup } from './markupFormat';
 
-function formatXml(xml: string): string {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(xml, 'application/xml');
+const EXT: Record<string, string> = {
+  'xml-formatter': 'xml',
+  'yaml-formatter': 'yaml',
+  'sql-formatter': 'sql',
+  'css-formatter': 'css',
+  'html-minifier': 'html',
+};
+
+function checkXml(xml: string) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const err = doc.querySelector('parsererror');
-  if (err) throw new Error(err.textContent || 'Invalid XML');
-
-  let formatted = '';
-  const reg = /(>)(<)(\/*)/g;
-  const cleaned = xml.replace(/>\s+</g, '><').replace(reg, '$1\n$2$3');
-  let pad = 0;
-  for (const node of cleaned.split('\n')) {
-    let indent = 0;
-    if (node.match(/.+<\/\w[^>]*>$/)) indent = 0;
-    else if (node.match(/^<\/\w/) && pad > 0) pad -= 1;
-    else if (node.match(/^<\w[^>]*[^/]>.*$/)) indent = 1;
-    formatted += `${'  '.repeat(pad)}${node}\n`;
-    pad += indent;
+  if (err) {
+    const msg = /error on line[^\n]*/i.exec(err.textContent || '')?.[0];
+    throw new Error(msg ? `Invalid XML: ${msg}` : 'Invalid XML');
   }
-  return formatted.trim();
-}
-
-function formatSql(sql: string): string {
-  const keywords = [
-    'SELECT', 'FROM', 'WHERE', 'INNER JOIN', 'LEFT JOIN', 'RIGHT JOIN', 'JOIN',
-    'ON', 'GROUP BY', 'ORDER BY', 'HAVING', 'LIMIT', 'INSERT INTO', 'VALUES',
-    'UPDATE', 'SET', 'DELETE FROM', 'AND', 'OR',
-  ];
-  let out = sql.replace(/\s+/g, ' ').trim();
-  for (const kw of keywords) {
-    const regex = new RegExp(`\\b${kw}\\b`, 'gi');
-    out = out.replace(regex, `\n${kw}`);
-  }
-  return out.trim();
-}
-
-function formatCss(css: string, minify: boolean): string {
-  if (minify) {
-    return css
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/\s+/g, ' ')
-      .replace(/\s*([{}:;,])\s*/g, '$1')
-      .replace(/;}/g, '}')
-      .trim();
-  }
-  return css
-    .replace(/\s*{\s*/g, ' {\n  ')
-    .replace(/;\s*/g, ';\n  ')
-    .replace(/\s*}\s*/g, '\n}\n\n')
-    .replace(/  \n}/g, '}')
-    .trim();
-}
-
-function formatHtml(html: string, minify: boolean): string {
-  if (minify) {
-    return html
-      .replace(/<!--[\s\S]*?-->/g, '')
-      .replace(/>\s+</g, '><')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-  return html.replace(/>\s*</g, '>\n<').trim();
 }
 
 const SAMPLES: Record<string, string> = {
@@ -80,13 +36,7 @@ export default function CodeFormatterTool({ tool }: { tool: ToolDefinition }) {
   const [input, setInput] = useState(SAMPLES[tool.id] ?? '');
   const [output, setOutput] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    setInput(SAMPLES[tool.id] ?? '');
-    setOutput('');
-    setError(null);
-  }, [tool.id]);
+  const { copied, failed, copy } = useCopy();
 
   useStagedFiles(async (files) => {
     if (files[0]) setInput(await readFileAsText(files[0]));
@@ -94,29 +44,43 @@ export default function CodeFormatterTool({ tool }: { tool: ToolDefinition }) {
 
   const run = (mode: 'format' | 'minify' | 'to-json') => {
     setError(null);
+    if (!input.trim()) {
+      setOutput('');
+      setError('Input is empty.');
+      return;
+    }
     try {
       if (tool.id === 'xml-formatter') {
-        setOutput(mode === 'minify' ? input.replace(/>\s+</g, '><').trim() : formatXml(input));
+        checkXml(input);
+        setOutput(mode === 'minify' ? minifyXml(input) : prettyMarkup(input.replace(/>\s+</g, '><'), false));
       } else if (tool.id === 'yaml-formatter') {
-        const parsed = yaml.load(input);
-        setOutput(mode === 'to-json' ? JSON.stringify(parsed, null, 2) : yaml.dump(parsed, { indent: 2 }));
+        const docs = yaml.loadAll(input);
+        if (mode === 'to-json') {
+          setOutput(JSON.stringify(docs.length === 1 ? docs[0] : docs, null, 2) ?? 'null');
+        } else {
+          setOutput(docs.map((d) => yaml.dump(d, { indent: 2, lineWidth: -1 }).trimEnd()).join('\n---\n'));
+        }
       } else if (tool.id === 'sql-formatter') {
         setOutput(formatSql(input));
       } else if (tool.id === 'css-formatter') {
-        setOutput(formatCss(input, mode === 'minify'));
+        setOutput(mode === 'minify' ? minifyCss(input) : beautifyCss(input));
       } else if (tool.id === 'html-minifier') {
-        setOutput(formatHtml(input, mode === 'minify'));
+        setOutput(mode === 'minify' ? minifyHtml(input) : prettyHtml(input));
       }
     } catch (err) {
+      setOutput('');
       setError(err instanceof Error ? err.message : 'Formatting failed');
     }
   };
 
-  const handleCopy = async () => {
-    await copyToClipboard(output || input);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  const handleCopy = () => {
+    void copy(output || input);
   };
+
+  const sizeNote =
+    output && tool.id !== 'yaml-formatter' && tool.id !== 'sql-formatter'
+      ? `${input.length.toLocaleString()} -> ${output.length.toLocaleString()} chars`
+      : '';
 
   return (
     <div className="space-y-4">
@@ -124,11 +88,11 @@ export default function CodeFormatterTool({ tool }: { tool: ToolDefinition }) {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => run('format')}
+            onClick={() => run(tool.id === 'html-minifier' ? 'minify' : 'format')}
             className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
           >
-            <Sparkles className="h-3.5 w-3.5" />
-            Format
+            {tool.id === 'html-minifier' ? <Minimize2 className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
+            {tool.id === 'html-minifier' ? 'Minify' : 'Format'}
           </button>
           {tool.id === 'yaml-formatter' ? (
             <button
@@ -141,11 +105,11 @@ export default function CodeFormatterTool({ tool }: { tool: ToolDefinition }) {
           ) : tool.id !== 'sql-formatter' ? (
             <button
               type="button"
-              onClick={() => run('minify')}
+              onClick={() => run(tool.id === 'html-minifier' ? 'format' : 'minify')}
               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
             >
-              <Minimize2 className="h-3.5 w-3.5" />
-              Minify
+              {tool.id === 'html-minifier' ? <Sparkles className="h-3.5 w-3.5" /> : <Minimize2 className="h-3.5 w-3.5" />}
+              {tool.id === 'html-minifier' ? 'Beautify' : 'Minify'}
             </button>
           ) : null}
         </div>
@@ -157,11 +121,11 @@ export default function CodeFormatterTool({ tool }: { tool: ToolDefinition }) {
             className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium dark:border-zinc-700"
           >
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? 'Copied' : 'Copy'}
+            {copied ? 'Copied' : failed ? 'Copy failed' : 'Copy'}
           </button>
           <button
             type="button"
-            onClick={() => downloadText(output || input, `${tool.id}-output.txt`)}
+            onClick={() => downloadText(output || input, `${tool.id}-output.${tool.id === 'yaml-formatter' && output.trimStart().startsWith('{') ? 'json' : EXT[tool.id] ?? 'txt'}`)}
             className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium dark:border-zinc-700"
           >
             <Download className="h-3.5 w-3.5" />
@@ -169,6 +133,8 @@ export default function CodeFormatterTool({ tool }: { tool: ToolDefinition }) {
           </button>
         </div>
       </div>
+
+      {sizeNote && !error && <p className="text-xs text-zinc-500">{sizeNote}</p>}
 
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">

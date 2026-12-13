@@ -12,6 +12,7 @@ import {
   CheckSquare,
   Clock,
   Code2,
+  Columns2,
   Columns3,
   CopyCheck,
   Crop,
@@ -38,6 +39,7 @@ import {
   Link2,
   Lock,
   Mail,
+  Maximize,
   Maximize2,
   Minimize2,
   Music,
@@ -64,12 +66,14 @@ import {
   Trash2,
   TrendingUp,
   Type,
+  Wand,
   Wand2,
   Wrench,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 const ICON_MAP: Record<string, LucideIcon> = {
+  Columns: Columns2,
   Activity,
   AlignLeft,
   Archive,
@@ -83,6 +87,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   CheckSquare,
   Clock,
   Code2,
+  Columns2,
   Columns3,
   CopyCheck,
   Crop,
@@ -109,6 +114,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   Link2,
   Lock,
   Mail,
+  Maximize,
   Maximize2,
   Minimize2,
   Music,
@@ -135,6 +141,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   Trash2,
   TrendingUp,
   Type,
+  Wand,
   Wand2,
   Wrench,
 };

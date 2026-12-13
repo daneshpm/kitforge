@@ -1,13 +1,15 @@
 import { useState } from 'react';
+import ScientificCalculator from './ScientificCalculator';
+import FinancialCalculator from './FinancialCalculator';
 
-type Tab = 'percentage' | 'aspect' | 'interest' | 'date' | 'random';
+type Tab = 'scientific' | 'financial' | 'percentage' | 'aspect' | 'interest' | 'date' | 'random';
 
 function gcd(a: number, b: number): number {
   return b === 0 ? a : gcd(b, a % b);
 }
 
 export default function CalculatorSuiteTool() {
-  const [tab, setTab] = useState<Tab>('percentage');
+  const [tab, setTab] = useState<Tab>('scientific');
 
   // Percentage
   const [pctVal, setPctVal] = useState(25);
@@ -31,16 +33,20 @@ export default function CalculatorSuiteTool() {
   const [rngMax, setRngMax] = useState(100);
   const [rngOut, setRngOut] = useState<number>(42);
 
-  const g = gcd(Math.max(1, arW), Math.max(1, arH));
+  const arWi = Math.max(1, Math.round(arW));
+  const arHi = Math.max(1, Math.round(arH));
+  const g = gcd(arWi, arHi);
   const compoundFinal = principal * Math.pow(1 + rate / 100, years);
   const daysDiff = Math.round(
-    Math.abs(new Date(dateB).getTime() - new Date(dateA).getTime()) / (1000 * 60 * 60 * 24)
+    Math.abs(Date.parse(`${dateB}T00:00:00Z`) - Date.parse(`${dateA}T00:00:00Z`)) / (1000 * 60 * 60 * 24)
   );
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2">
         {[
+          ['scientific', 'Scientific'],
+          ['financial', 'Financial'],
           ['percentage', 'Percentage'],
           ['aspect', 'Aspect Ratio'],
           ['interest', 'Compound Interest'],
@@ -63,6 +69,9 @@ export default function CalculatorSuiteTool() {
       </div>
 
       <div className="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900/70">
+        {tab === 'scientific' && <ScientificCalculator />}
+        {tab === 'financial' && <FinancialCalculator />}
+
         {tab === 'percentage' && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -83,7 +92,7 @@ export default function CalculatorSuiteTool() {
               <span>?</span>
             </div>
             <div className="text-2xl font-bold text-indigo-600 dark:text-indigo-400">
-              {((pctVal / 100) * pctTotal).toLocaleString()}
+              {((pctVal / 100) * pctTotal).toLocaleString(undefined, { maximumFractionDigits: 6 })}
             </div>
           </div>
         )}
@@ -113,8 +122,8 @@ export default function CalculatorSuiteTool() {
               </div>
             </div>
             <div className="text-xl font-bold">
-              Ratio: <span className="text-indigo-600 dark:text-indigo-400">{arW / g}:{arH / g}</span>{' '}
-              <span className="text-sm font-normal text-zinc-500">({(arW / arH).toFixed(3)})</span>
+              Ratio: <span className="text-indigo-600 dark:text-indigo-400">{arWi / g}:{arHi / g}</span>{' '}
+              <span className="text-sm font-normal text-zinc-500">({(arWi / arHi).toFixed(3)})</span>
             </div>
           </div>
         )}
@@ -152,7 +161,7 @@ export default function CalculatorSuiteTool() {
               </div>
             </div>
             <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-              Final Balance: ${compoundFinal.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+              Final Balance: {Number.isFinite(compoundFinal) ? '$' + compoundFinal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'}
             </div>
           </div>
         )}
@@ -204,11 +213,16 @@ export default function CalculatorSuiteTool() {
               <button
                 type="button"
                 onClick={() => {
-                  const min = Math.ceil(rngMin);
-                  const max = Math.floor(rngMax);
+                  let min = Math.ceil(rngMin);
+                  let max = Math.floor(rngMax);
+                  if (!Number.isFinite(min) || !Number.isFinite(max)) return;
+                  if (min > max) [min, max] = [max, min];
+                  const range = max - min + 1;
+                  const limit = Math.floor(0x100000000 / range) * range;
                   const arr = new Uint32Array(1);
-                  crypto.getRandomValues(arr);
-                  setRngOut(min + (arr[0] % Math.max(1, max - min + 1)));
+                  do crypto.getRandomValues(arr);
+                  while (arr[0] >= limit);
+                  setRngOut(min + (arr[0] % range));
                 }}
                 className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700"
               >

@@ -7,6 +7,7 @@ import { useStagedFiles } from '../../hooks/useStagedFiles';
 import { downloadBlob, formatBytes, readFileAsArrayBuffer } from '../../utils/fileUtils';
 import { parsePageRange } from '../../utils/pdfUtils';
 import { FileDropzone } from '../../components/ui/FileDropzone';
+import { friendlyPdfError } from './pdfErrors';
 
 interface PageItem {
   index: number; // 0-based original index
@@ -35,7 +36,7 @@ export default function PdfSplitTool() {
       setRangeInput(count > 1 ? `1-${Math.min(2, count)}` : '1');
       recordProcessedFile(f, 'pdf-split');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to parse PDF.');
+      setError(friendlyPdfError(err, f.name, 'Failed to parse PDF.'));
     }
   };
 
@@ -48,7 +49,12 @@ export default function PdfSplitTool() {
       setError('At least one page must remain.');
       return;
     }
+    if (activePages.length === pages.length && pages.every((p) => p.rotation === 0)) {
+      setError('Nothing to change yet: remove or rotate at least one page first.');
+      return;
+    }
     setProcessing(true);
+    setError(null);
     try {
       const srcBytes = await readFileAsArrayBuffer(file);
       const srcDoc = await PDFDocument.load(srcBytes);
@@ -66,7 +72,7 @@ export default function PdfSplitTool() {
       const out = await outDoc.save();
       downloadBlob(new Blob([new Uint8Array(out)], { type: 'application/pdf' }), `organized-${file.name}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Export failed.');
+      setError(friendlyPdfError(err, file.name, 'Export failed.'));
     } finally {
       setProcessing(false);
     }
@@ -80,6 +86,7 @@ export default function PdfSplitTool() {
       return;
     }
     setProcessing(true);
+    setError(null);
     try {
       const srcDoc = await PDFDocument.load(await readFileAsArrayBuffer(file));
       const outDoc = await PDFDocument.create();
@@ -91,7 +98,7 @@ export default function PdfSplitTool() {
       const out = await outDoc.save();
       downloadBlob(new Blob([new Uint8Array(out)], { type: 'application/pdf' }), `extracted-${file.name}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Extraction failed.');
+      setError(friendlyPdfError(err, file.name, 'Extraction failed.'));
     } finally {
       setProcessing(false);
     }
@@ -100,6 +107,7 @@ export default function PdfSplitTool() {
   const splitAllToZip = async () => {
     if (!file) return;
     setProcessing(true);
+    setError(null);
     try {
       const srcDoc = await PDFDocument.load(await readFileAsArrayBuffer(file));
       const zip = new JSZip();
@@ -112,7 +120,7 @@ export default function PdfSplitTool() {
       const zipBlob = await zip.generateAsync({ type: 'blob' });
       downloadBlob(zipBlob, `${file.name.replace(/\.pdf$/i, '')}-pages.zip`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Split failed.');
+      setError(friendlyPdfError(err, file.name, 'Split failed.'));
     } finally {
       setProcessing(false);
     }
@@ -121,13 +129,16 @@ export default function PdfSplitTool() {
   return (
     <div className="space-y-6">
       {!file ? (
-        <FileDropzone
-          accept=".pdf,application/pdf"
-          acceptedExtensions={['.pdf']}
-          acceptedMimeTypes={['application/pdf']}
-          onFiles={loadPdf}
-          label="Drop a PDF to split, extract, remove, or rotate pages"
-        />
+        <div className="space-y-3">
+          <FileDropzone
+            accept=".pdf,application/pdf"
+            acceptedExtensions={['.pdf']}
+            acceptedMimeTypes={['application/pdf']}
+            onFiles={loadPdf}
+            label="Drop a PDF to split, extract, remove, or rotate pages"
+          />
+          {error && <p className="text-xs text-red-600">{error}</p>}
+        </div>
       ) : (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900/70">
@@ -142,15 +153,15 @@ export default function PdfSplitTool() {
                 type="button"
                 onClick={splitAllToZip}
                 disabled={processing}
-                className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
               >
                 Split All into ZIP
               </button>
               <button
                 type="button"
                 onClick={exportOrganized}
-                disabled={processing}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+                disabled={processing || pages.every((p) => p.deleted)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
               >
                 {processing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
                 Export Organized PDF
@@ -160,7 +171,10 @@ export default function PdfSplitTool() {
                 onClick={() => {
                   setFile(null);
                   setPages([]);
+                  setError(null);
                 }}
+                aria-label="Choose another file"
+                title="Choose another file"
                 className="rounded-lg border border-zinc-200 p-1.5 text-zinc-500 dark:border-zinc-700"
               >
                 <RotateCcw className="h-4 w-4" />
@@ -182,7 +196,7 @@ export default function PdfSplitTool() {
               type="button"
               onClick={extractRange}
               disabled={processing}
-              className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
+              className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
             >
               Extract Range PDF
             </button>

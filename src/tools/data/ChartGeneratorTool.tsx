@@ -16,40 +16,76 @@ export default function ChartGeneratorTool() {
   const [csv, setCsv] = useState(SAMPLE);
   const [title, setTitle] = useState('Monthly Activity');
   const [chartType, setChartType] = useState<'bar' | 'line' | 'donut'>('bar');
+  const [exportError, setExportError] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
 
   const items = useMemo(() => {
-    const res = Papa.parse<string[]>(csv.trim(), { skipEmptyLines: true });
-    return res.data.slice(1).map((r) => ({
-      label: r[0] ?? '',
-      value: Math.max(0, Number(r[1]) || 0),
-    }));
+    const res = Papa.parse<string[]>(csv.replace(/^\uFEFF/, '').trim(), { skipEmptyLines: 'greedy' });
+    const parseNum = (v: string | undefined) => {
+      const n = Number(String(v ?? '').replace(/[,$%\s]/g, ''));
+      return Number.isFinite(n) && String(v ?? '').trim() !== '' ? n : NaN;
+    };
+    const rows = res.data;
+    // Treat first row as a header unless its value column is numeric.
+    const hasHeader = rows.length > 0 && Number.isNaN(parseNum(rows[0][1]));
+    return (hasHeader ? rows.slice(1) : rows).map((r) => {
+      const n = parseNum(r[1]);
+      return { label: String(r[0] ?? ''), value: Number.isNaN(n) ? 0 : n };
+    });
   }, [csv]);
 
-  const maxVal = Math.max(1, ...items.map((i) => i.value));
-  const totalVal = Math.max(1, items.reduce((a, b) => a + b.value, 0));
+  const maxPos = Math.max(0, ...items.map((i) => i.value));
+  const minNeg = Math.min(0, ...items.map((i) => i.value));
+  const span = maxPos - minNeg || 1;
+  const barTop = 70;
+  const barBottom = 300;
+  const zeroY = barTop + ((maxPos - 0) / span) * (barBottom - barTop);
+  const yFor = (v: number) => barTop + ((maxPos - v) / span) * (barBottom - barTop);
+  const donutItems = items.filter((i) => i.value > 0);
+  const totalVal = donutItems.reduce((a, b) => a + b.value, 0);
+  const fmt = (v: number) => (Number.isInteger(v) ? String(v) : String(Number(v.toFixed(2))));
+  const shortLabel = (l: string) => (l.length > 12 ? `${l.slice(0, 11)}…` : l);
+
+  const serialize = () => {
+    if (!svgRef.current) return null;
+    const clone = svgRef.current.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('width', '960');
+    clone.setAttribute('height', '540');
+    return new XMLSerializer().serializeToString(clone);
+  };
 
   const exportSvg = () => {
-    if (!svgRef.current) return;
-    const xml = new XMLSerializer().serializeToString(svgRef.current);
-    downloadText(xml, 'chart.svg', 'image/svg+xml');
+    const xml = serialize();
+    if (!xml) return;
+    downloadText(xml, 'chart.svg', 'image/svg+xml;charset=utf-8');
   };
 
   const exportPng = () => {
-    if (!svgRef.current) return;
-    const xml = new XMLSerializer().serializeToString(svgRef.current);
-    const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml' }));
+    const xml = serialize();
+    if (!xml) return;
+    setExportError(null);
+    const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml;charset=utf-8' }));
     const img = new Image();
     img.onload = () => {
       const canvas = document.createElement('canvas');
-      canvas.width = 960;
-      canvas.height = 540;
-      const ctx = canvas.getContext('2d')!;
+      canvas.width = 1920;
+      canvas.height = 1080;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        setExportError('Canvas is unavailable in this browser.');
+        URL.revokeObjectURL(url);
+        return;
+      }
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(url);
-      canvas.toBlob((b) => b && downloadBlob(b, 'chart.png'), 'image/png');
+      canvas.toBlob((b) => (b ? downloadBlob(b, 'chart.png') : setExportError('PNG export failed.')), 'image/png');
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      setExportError('PNG export failed.');
     };
     img.src = url;
   };
@@ -98,7 +134,8 @@ export default function ChartGeneratorTool() {
           <button
             type="button"
             onClick={exportSvg}
-            className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-zinc-200 px-3 py-2 text-xs font-medium dark:border-zinc-700"
+            disabled={items.length === 0}
+            className="inline-flex flex-1 items-center justify-center gap-1 disabled:opacity-40 rounded-xl border border-zinc-200 px-3 py-2 text-xs font-medium dark:border-zinc-700"
           >
             <Download className="h-3.5 w-3.5" />
             SVG
@@ -106,12 +143,14 @@ export default function ChartGeneratorTool() {
           <button
             type="button"
             onClick={exportPng}
-            className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-700"
+            disabled={items.length === 0}
+            className="inline-flex flex-1 items-center justify-center gap-1 disabled:opacity-40 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-700"
           >
             <Download className="h-3.5 w-3.5" />
             PNG
           </button>
         </div>
+        {exportError && <p className="text-xs text-red-600">{exportError}</p>}
       </div>
 
       <div className="flex items-center justify-center rounded-xl border border-zinc-200 bg-white p-4 lg:col-span-2 dark:border-zinc-800 dark:bg-zinc-900">
@@ -121,21 +160,27 @@ export default function ChartGeneratorTool() {
             {title}
           </text>
 
+          {items.length === 0 && (
+            <text x="320" y="190" textAnchor="middle" fontSize="13" fill="#71717a">
+              Add Label,Value rows to see a chart
+            </text>
+          )}
+
           {chartType === 'bar' &&
             items.map((item, idx) => {
               const slotW = 540 / Math.max(1, items.length);
               const barW = Math.min(56, slotW * 0.65);
               const x = 60 + idx * slotW + (slotW - barW) / 2;
-              const h = (item.value / maxVal) * 230;
-              const y = 300 - h;
+              const y = Math.min(yFor(item.value), zeroY);
+              const h = Math.abs(zeroY - yFor(item.value));
               return (
                 <g key={idx}>
                   <rect x={x} y={y} width={barW} height={h} rx="6" fill={COLORS[idx % COLORS.length]} />
-                  <text x={x + barW / 2} y={y - 6} textAnchor="middle" fontSize="11" fill="#52525b">
-                    {item.value}
+                  <text x={x + barW / 2} y={item.value < 0 ? y + h + 14 : y - 6} textAnchor="middle" fontSize="11" fill="#52525b">
+                    {fmt(item.value)}
                   </text>
-                  <text x={x + barW / 2} y="322" textAnchor="middle" fontSize="11" fill="#3f3f46">
-                    {item.label}
+                  <text x={x + barW / 2} y="332" textAnchor="middle" fontSize="11" fill="#3f3f46">
+                    {shortLabel(item.label)}
                   </text>
                 </g>
               );
@@ -149,23 +194,23 @@ export default function ChartGeneratorTool() {
                 strokeWidth="3"
                 points={items
                   .map((item, idx) => {
-                    const x = 70 + (idx * 500) / Math.max(1, items.length - 1);
-                    const y = 300 - (item.value / maxVal) * 220;
+                    const x = items.length === 1 ? 320 : 70 + (idx * 500) / (items.length - 1);
+                    const y = yFor(item.value);
                     return `${x},${y}`;
                   })
                   .join(' ')}
               />
               {items.map((item, idx) => {
-                const x = 70 + (idx * 500) / Math.max(1, items.length - 1);
-                const y = 300 - (item.value / maxVal) * 220;
+                const x = items.length === 1 ? 320 : 70 + (idx * 500) / (items.length - 1);
+                const y = yFor(item.value);
                 return (
                   <g key={idx}>
                     <circle cx={x} cy={y} r="5" fill="#4f46e5" />
                     <text x={x} y={y - 10} textAnchor="middle" fontSize="11" fill="#52525b">
-                      {item.value}
+                      {fmt(item.value)}
                     </text>
-                    <text x={x} y="324" textAnchor="middle" fontSize="11" fill="#3f3f46">
-                      {item.label}
+                    <text x={x} y="332" textAnchor="middle" fontSize="11" fill="#3f3f46">
+                      {shortLabel(item.label)}
                     </text>
                   </g>
                 );
@@ -173,14 +218,20 @@ export default function ChartGeneratorTool() {
             </>
           )}
 
+          {chartType === 'donut' && totalVal === 0 && items.length > 0 && (
+            <text x="320" y="190" textAnchor="middle" fontSize="13" fill="#71717a">
+              Donut needs at least one positive value
+            </text>
+          )}
           {chartType === 'donut' &&
+            totalVal > 0 &&
             (() => {
               let offset = 0;
               const r = 90;
               const circ = 2 * Math.PI * r;
               return (
                 <g>
-                  {items.map((item, idx) => {
+                  {donutItems.map((item, idx) => {
                     const frac = item.value / totalVal;
                     const dash = frac * circ;
                     const el = (
@@ -200,11 +251,11 @@ export default function ChartGeneratorTool() {
                     offset += dash;
                     return el;
                   })}
-                  {items.map((item, idx) => (
+                  {donutItems.map((item, idx) => (
                     <g key={`leg-${idx}`} transform={`translate(380, ${95 + idx * 26})`}>
                       <rect width="12" height="12" rx="3" fill={COLORS[idx % COLORS.length]} />
                       <text x="20" y="10" fontSize="12" fill="#27272a">
-                        {item.label}: {item.value}
+                        {shortLabel(item.label)}: {fmt(item.value)}
                       </text>
                     </g>
                   ))}

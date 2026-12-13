@@ -1,5 +1,6 @@
 import { lazy } from 'react';
 import type { CategoryId, ToolCategory, ToolDefinition } from '../types/tool';
+import { EXTRA_TOOLS } from './extra';
 
 export const TOOL_CATEGORIES: ToolCategory[] = [
   {
@@ -165,7 +166,7 @@ const SocialTextTool = lazy(() => import('../tools/social/SocialTextTool'));
 const ResumeBuilderTool = lazy(() => import('../tools/career/ResumeBuilderTool'));
 const SalaryCalculatorTool = lazy(() => import('../tools/career/SalaryCalculatorTool'));
 
-export const TOOLS_REGISTRY: ToolDefinition[] = [
+const CORE_TOOLS: ToolDefinition[] = [
   // ==================== IMAGES ====================
   {
     id: 'image-compressor',
@@ -562,11 +563,11 @@ export const TOOLS_REGISTRY: ToolDefinition[] = [
   {
     id: 'hash-generator',
     name: 'Hash Generator (SHA-256 / SHA-512)',
-    description: 'Compute SHA-1, SHA-256, SHA-384, and SHA-512 checksums for text or files.',
+    description: 'Compute MD5 (legacy, insecure), SHA-1, SHA-256, SHA-384, and SHA-512 checksums for text or files.',
     category: 'developer',
     iconName: 'Hash',
     route: '/tool/hash-generator',
-    tags: ['hash', 'sha256', 'sha512', 'checksum', 'crypto'],
+    tags: ['hash', 'md5', 'sha256', 'sha512', 'checksum', 'crypto'],
     status: 'implemented',
     acceptsFiles: true,
     component: HashGeneratorTool,
@@ -788,7 +789,7 @@ export const TOOLS_REGISTRY: ToolDefinition[] = [
   {
     id: 'barcode-generator',
     name: 'Barcode Generator',
-    description: 'Generate CODE128, EAN-13, UPC, and CODE39 barcodes with SVG/PNG download.',
+    description: 'Generate CODE128, EAN-13, EAN-8, UPC-A, CODE39, and ITF-14 barcodes with SVG or scaled PNG download.',
     category: 'utilities',
     iconName: 'Barcode',
     route: '/tool/barcode-generator',
@@ -810,11 +811,11 @@ export const TOOLS_REGISTRY: ToolDefinition[] = [
   {
     id: 'calculator-suite',
     name: 'Calculator & Aspect Ratio Suite',
-    description: 'Scientific, percentage, aspect ratio, compound interest, date diff, and RNG.',
+    description: 'Scientific calculator (safe parser, trig, deg/rad, history), loan/EMI, SIP, simple vs compound interest, ROI/CAGR, percentage, aspect ratio, date diff, and RNG.',
     category: 'utilities',
     iconName: 'Calculator',
     route: '/tool/calculator-suite',
-    tags: ['calculator', 'scientific', 'percentage', 'aspect ratio', 'interest', 'date', 'random'],
+    tags: ['calculator', 'scientific', 'trigonometry', 'financial', 'emi', 'loan', 'sip', 'cagr', 'roi', 'percentage', 'aspect ratio', 'interest', 'date', 'random'],
     status: 'implemented',
     component: CalculatorSuiteTool,
   },
@@ -990,6 +991,8 @@ export const TOOLS_REGISTRY: ToolDefinition[] = [
   },
 ];
 
+export const TOOLS_REGISTRY: ToolDefinition[] = [...CORE_TOOLS, ...EXTRA_TOOLS];
+
 export function getCategoryById(id: string): ToolCategory | undefined {
   return TOOL_CATEGORIES.find((c) => c.id === id);
 }
@@ -1021,4 +1024,74 @@ export function matchToolsForFile(file: File): ToolDefinition[] {
     );
     return Boolean(extMatch || mimeMatch);
   });
+}
+
+// ---------------------------------------------------------------------------
+// Search helpers (used by the search modal, directory, category pages, sidebar)
+// ---------------------------------------------------------------------------
+
+/** Score a single query token against a tool. 0 means no match. */
+function scoreToken(tool: ToolDefinition, token: string): number {
+  const name = tool.name.toLowerCase();
+  const id = tool.id.toLowerCase();
+  if (name === token || id === token) return 100;
+  if (name.startsWith(token)) return 80;
+  if (name.split(/[^a-z0-9]+/).some((w) => w.startsWith(token))) return 60;
+  if (name.includes(token)) return 50;
+  let best = 0;
+  for (const raw of tool.tags) {
+    const tag = raw.toLowerCase();
+    if (tag === token) best = Math.max(best, 40);
+    else if (tag.startsWith(token)) best = Math.max(best, 32);
+    else if (tag.includes(token)) best = Math.max(best, 25);
+  }
+  if (best) return best;
+  if (id.includes(token)) return 20;
+  const cat = getCategoryById(tool.category);
+  if (cat && cat.name.toLowerCase().includes(token)) return 12;
+  if (tool.description.toLowerCase().includes(token)) return 8;
+  return 0;
+}
+
+/**
+ * Rank tools for a free-text query: exact / prefix name matches first, then tags, then
+ * description. Every whitespace-separated token must match. Stable for equal scores.
+ */
+export function searchTools(query: string, pool: ToolDefinition[] = TOOLS_REGISTRY, limit?: number): ToolDefinition[] {
+  const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return limit ? pool.slice(0, limit) : pool;
+  const scored: { tool: ToolDefinition; score: number; index: number }[] = [];
+  pool.forEach((tool, index) => {
+    let total = 0;
+    for (const token of tokens) {
+      const s = scoreToken(tool, token);
+      if (s === 0) return;
+      total += s;
+    }
+    if (tool.popular) total += 1;
+    scored.push({ tool, score: total, index });
+  });
+  scored.sort((a, b) => b.score - a.score || a.index - b.index);
+  const out = scored.map((s) => s.tool);
+  return limit ? out.slice(0, limit) : out;
+}
+
+/** Popular tools, optionally scoped to a category. */
+export function getPopularTools(limit = 8, categoryId?: CategoryId): ToolDefinition[] {
+  const pool = categoryId ? getToolsByCategory(categoryId) : TOOLS_REGISTRY;
+  return pool.filter((t) => t.popular).slice(0, limit);
+}
+
+/** Resolve a list of ids to tools, silently dropping any that do not exist. */
+export function resolveTools(ids: string[]): ToolDefinition[] {
+  return ids.map((id) => getToolById(id)).filter((t): t is ToolDefinition => Boolean(t));
+}
+
+/** Category id for a pathname such as /tool/pdf-merge or /category/pdf, else undefined. */
+export function categoryForPath(pathname: string): CategoryId | undefined {
+  const cat = /^\/category\/([^/]+)/.exec(pathname);
+  if (cat) return getCategoryById(decodeURIComponent(cat[1]))?.id;
+  const tool = /^\/tool\/([^/]+)/.exec(pathname);
+  if (tool) return getToolById(decodeURIComponent(tool[1]))?.category;
+  return undefined;
 }

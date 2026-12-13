@@ -36,11 +36,26 @@ function hexToHsl(hex: string): [number, number, number] {
   return [Math.round(h * 360), Math.round(s * 100), Math.round(l * 100)];
 }
 
+function normalizeHex(input: string): string | null {
+  const m = input.trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{3}$/.test(m)) return `#${m.split('').map((c) => c + c).join('')}`.toLowerCase();
+  if (/^[0-9a-fA-F]{6}$/.test(m)) return `#${m}`.toLowerCase();
+  return null;
+}
+
 export default function ColorPickerTool() {
-  const [hex, setHex] = useState('#4f46e5');
+  const [hex, setHexRaw] = useState('#4f46e5');
+  const [hexText, setHexText] = useState('#4f46e5');
+  const setHex = (v: string) => {
+    setHexRaw(v);
+    setHexText(v);
+  };
   const [copied, setCopied] = useState<string | null>(null);
 
-  const [h, s, l] = hexToHsl(hex.length === 7 ? hex : '#4f46e5');
+  const [h, s, l] = hexToHsl(hex)
+  const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const rgbStr = `rgb(${rgb.join(', ')})`;
+  const hslStr = `hsl(${h}, ${s}%, ${l}%)`;;
 
   const harmonies = [
     { name: 'Base', color: hex },
@@ -80,9 +95,33 @@ export default function ColorPickerTool() {
           className="h-16 w-24 cursor-pointer rounded-xl border border-zinc-200"
         />
         <div className="space-y-1">
-          <div className="font-mono text-xl font-bold uppercase">{hex}</div>
-          <div className="font-mono text-xs text-zinc-500">
-            hsl({h}, {s}%, {l}%)
+          <input
+            type="text"
+            value={hexText}
+            maxLength={7}
+            aria-label="Hex color"
+            onChange={(e) => {
+              setHexText(e.target.value);
+              const n = normalizeHex(e.target.value);
+              if (n) setHexRaw(n);
+            }}
+            onBlur={() => setHexText(hex)}
+            className={`w-32 rounded-lg border bg-zinc-50 px-2 py-1 font-mono text-xl font-bold uppercase dark:bg-zinc-800 ${
+              normalizeHex(hexText) ? 'border-zinc-200 dark:border-zinc-700' : 'border-red-400'
+            }`}
+          />
+          <div className="flex flex-wrap gap-1.5 font-mono text-xs text-zinc-500">
+            {[hex.toUpperCase(), rgbStr, hslStr].map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => handleCopy(v)}
+                className="rounded border border-zinc-200 px-1.5 py-0.5 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                title="Copy"
+              >
+                {copied === v ? 'Copied' : v}
+              </button>
+            ))}
           </div>
         </div>
         {'EyeDropper' in window && (

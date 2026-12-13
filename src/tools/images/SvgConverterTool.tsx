@@ -11,31 +11,68 @@ const SAMPLE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="
   <path d="M96 120l18 18 34-36" stroke="#4f46e5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
 </svg>`;
 
+function parseSvgSize(svg: string): { w: number; h: number } | null {
+  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (!root || root.nodeName.toLowerCase() !== 'svg' || doc.getElementsByTagName('parsererror').length > 0) {
+    return null;
+  }
+  const num = (v: string | null) => {
+    const n = v && !v.trim().endsWith('%') ? parseFloat(v) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  let w = num(root.getAttribute('width'));
+  let h = num(root.getAttribute('height'));
+  const vb = root.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+  if (vb && vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
+    if (!w && !h) {
+      w = vb[2];
+      h = vb[3];
+    } else if (!w) w = (h! * vb[2]) / vb[3];
+    else if (!h) h = (w * vb[3]) / vb[2];
+  }
+  return { w: w ?? 512, h: h ?? 512 };
+}
+
 export default function SvgConverterTool() {
   const [svgCode, setSvgCode] = useState(SAMPLE_SVG);
   const [scale, setScale] = useState(2);
   const [format, setFormat] = useState<'image/png' | 'image/webp' | 'image/jpeg'>('image/png');
   const [error, setError] = useState<string | null>(null);
 
-  useStagedFiles(async (files) => {
-    if (files[0]) {
+  const loadSvgFile = async (files: File[]) => {
+    if (!files[0]) return;
+    try {
+      setError(null);
       setSvgCode(await readFileAsText(files[0]));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not read file.');
     }
-  });
+  };
+
+  useStagedFiles(loadSvgFile);
 
   const exportRaster = async () => {
     setError(null);
+    const size = parseSvgSize(svgCode);
+    if (!size) {
+      setError('Invalid SVG markup. Make sure it is well-formed XML with an <svg> root element.');
+      return;
+    }
     try {
       const svgBlob = new Blob([svgCode], { type: 'image/svg+xml;charset=utf-8' });
       const url = URL.createObjectURL(svgBlob);
       const img = new Image();
       await new Promise<void>((resolve, reject) => {
         img.onload = () => resolve();
-        img.onerror = () => reject(new Error('Invalid SVG markup.'));
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error('Invalid SVG markup.'));
+        };
         img.src = url;
       });
-      const w = (img.naturalWidth || 512) * scale;
-      const h = (img.naturalHeight || 512) * scale;
+      const w = Math.min(16384, Math.max(1, Math.round(size.w * scale)));
+      const h = Math.min(16384, Math.max(1, Math.round(size.h * scale)));
       const canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
@@ -62,7 +99,7 @@ export default function SvgConverterTool() {
         accept=".svg,image/svg+xml"
         acceptedExtensions={['.svg']}
         acceptedMimeTypes={['image/svg+xml']}
-        onFiles={async (files) => files[0] && setSvgCode(await readFileAsText(files[0]))}
+        onFiles={loadSvgFile}
         label="Drop an .svg file or edit SVG code below"
       />
 

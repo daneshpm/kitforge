@@ -51,7 +51,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   });
 
-  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light');
+  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [favorites, setFavorites] = useState<string[]>(() => readJsonStorage(STORAGE_KEYS.FAVORITES, []));
   const [recents, setRecents] = useState<RecentToolEntry[]>(() => readJsonStorage(STORAGE_KEYS.RECENTS, []));
   const [recentFiles, setRecentFiles] = useState<RecentFileMeta[]>(() =>

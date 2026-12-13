@@ -1,28 +1,27 @@
 import { useState } from 'react';
 import { Check, Copy, RefreshCw } from 'lucide-react';
-import { copyToClipboard } from '../../utils/fileUtils';
+import { useCopy } from './useCopy';
 
 export default function UuidGeneratorTool() {
   const [count, setCount] = useState(5);
   const [uppercase, setUppercase] = useState(false);
   const [noHyphens, setNoHyphens] = useState(false);
-  const [uuids, setUuids] = useState<string[]>(() => Array.from({ length: 5 }, () => crypto.randomUUID()));
-  const [copied, setCopied] = useState(false);
+  const [raw, setRaw] = useState<string[]>(() => Array.from({ length: 5 }, () => crypto.randomUUID()));
+  const { copied, failed, copy } = useCopy();
+
+  const uuids = raw.map((id) => {
+    let out: string = id;
+    if (noHyphens) out = out.replace(/-/g, '');
+    if (uppercase) out = out.toUpperCase();
+    return out;
+  });
 
   const generate = () => {
-    const list = Array.from({ length: Math.min(200, Math.max(1, count)) }, () => {
-      let id: string = crypto.randomUUID();
-      if (noHyphens) id = id.replace(/-/g, '');
-      if (uppercase) id = id.toUpperCase();
-      return id;
-    });
-    setUuids(list);
+    setRaw(Array.from({ length: Math.min(200, Math.max(1, Math.floor(count) || 1)) }, () => crypto.randomUUID()));
   };
 
-  const handleCopy = async () => {
-    await copyToClipboard(uuids.join('\n'));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  const handleCopy = () => {
+    void copy(uuids.join('\n'));
   };
 
   return (
@@ -65,7 +64,7 @@ export default function UuidGeneratorTool() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 px-3.5 py-2 text-xs font-medium dark:border-zinc-700"
           >
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? 'Copied' : 'Copy All'}
+            {copied ? 'Copied' : failed ? 'Copy failed' : 'Copy All'}
           </button>
         </div>
       </div>

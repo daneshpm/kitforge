@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import imageCompression from 'browser-image-compression';
 import JSZip from 'jszip';
 import { Download, Loader2, Package, RotateCcw } from 'lucide-react';
@@ -24,10 +24,19 @@ export default function ImageCompressorTool() {
   const [results, setResults] = useState<CompressedItem[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  const urlsRef = useRef<string[]>([]);
+  const revokeAll = () => {
+    urlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+    urlsRef.current = [];
+  };
+  useEffect(() => revokeAll, []);
+
   const handleFiles = (incoming: File[]) => {
+    revokeAll();
     setFiles(incoming);
     setResults([]);
     setError(null);
+    setProgress(0);
   };
 
   useStagedFiles(handleFiles);
@@ -37,6 +46,8 @@ export default function ImageCompressorTool() {
     setProcessing(true);
     setError(null);
     setProgress(0);
+    revokeAll();
+    setResults([]);
     const nextResults: CompressedItem[] = [];
 
     try {
@@ -46,14 +57,12 @@ export default function ImageCompressorTool() {
           maxSizeMB,
           maxWidthOrHeight,
           initialQuality: quality,
-          useWebWorker: true,
+          useWebWorker: false,
         });
         recordProcessedFile(file, 'image-compressor');
-        nextResults.push({
-          original: file,
-          compressed,
-          previewUrl: URL.createObjectURL(compressed),
-        });
+        const previewUrl = URL.createObjectURL(compressed);
+        urlsRef.current.push(previewUrl);
+        nextResults.push({ original: file, compressed, previewUrl });
         setProgress(Math.round(((i + 1) / files.length) * 100));
       }
       setResults(nextResults);
@@ -66,15 +75,19 @@ export default function ImageCompressorTool() {
 
   const downloadZip = async () => {
     const zip = new JSZip();
+    const used = new Set<string>();
     for (const item of results) {
-      zip.file(item.original.name, item.compressed);
+      let name = item.original.name;
+      for (let n = 2; used.has(name); n++) name = name.replace(/(\.[^.]*)?$/, `-${n}$1`);
+      used.add(name);
+      zip.file(name, item.compressed);
     }
     const blob = await zip.generateAsync({ type: 'blob' });
     downloadBlob(blob, 'compressed-images.zip');
   };
 
   const reset = () => {
-    results.forEach((r) => URL.revokeObjectURL(r.previewUrl));
+    revokeAll();
     setFiles([]);
     setResults([]);
     setError(null);
@@ -149,7 +162,7 @@ export default function ImageCompressorTool() {
               <button
                 type="button"
                 onClick={compressAll}
-                disabled={processing}
+                disabled={processing || files.length === 0}
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
               >
                 {processing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
@@ -194,7 +207,7 @@ export default function ImageCompressorTool() {
 
                 <div className="space-y-2">
                   {results.map((item, idx) => {
-                    const savedPct = Math.round((1 - item.compressed.size / item.original.size) * 100);
+                    const savedPct = Math.round((1 - item.compressed.size / Math.max(1, item.original.size)) * 100);
                     return (
                       <div
                         key={idx}

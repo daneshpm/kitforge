@@ -14,16 +14,17 @@ export default function WordCounterTool() {
   const stats = useMemo(() => {
     const trimmed = text.trim();
     const words = trimmed ? trimmed.split(/\s+/).length : 0;
-    const chars = text.length;
-    const charsNoSpaces = text.replace(/\s/g, '').length;
-    const sentences = trimmed ? trimmed.split(/[.!?]+/).filter((s) => s.trim().length > 0).length : 0;
+    const charsNoSpaces = Array.from(text.replace(/\s/g, '')).length;
+    const sentences = trimmed ? trimmed.split(/[.!?\u2026]+(?=\s|$)/).filter((s) => s.trim().length > 0).length : 0;
     const paragraphs = trimmed ? trimmed.split(/\n\s*\n/).filter((p) => p.trim().length > 0).length : 0;
     const readingMin = Math.max(0, Math.ceil(words / 225));
     const speakingMin = Math.max(0, Math.ceil(words / 140));
+    const lines = text === '' ? 0 : text.split(/\r?\n/).length;
+    const chars = Array.from(text).length;
 
     const freq: Record<string, number> = {};
     if (trimmed) {
-      for (const w of trimmed.toLowerCase().replace(/[^a-z0-9\s]/g, '').split(/\s+/)) {
+      for (const w of trimmed.toLowerCase().match(/[\p{L}\p{N}'\u2019]+/gu) ?? []) {
         if (w.length > 3) freq[w] = (freq[w] ?? 0) + 1;
       }
     }
@@ -31,19 +32,20 @@ export default function WordCounterTool() {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6);
 
-    return { words, chars, charsNoSpaces, sentences, paragraphs, readingMin, speakingMin, topWords };
+    return { words, lines, chars, charsNoSpaces, sentences, paragraphs, readingMin, speakingMin, topWords };
   }, [text]);
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
         {[
           ['Words', stats.words],
           ['Characters', stats.chars],
           ['No Spaces', stats.charsNoSpaces],
           ['Sentences', stats.sentences],
           ['Paragraphs', stats.paragraphs],
-          ['Read Time', `${stats.readingMin} min`],
+          ['Lines', stats.lines],
+          ['Read Time', stats.words ? `${stats.readingMin} min` : '0 min'],
         ].map(([label, val]) => (
           <div key={String(label)} className="rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800 dark:bg-zinc-900/70">
             <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">{label}</div>
@@ -59,6 +61,17 @@ export default function WordCounterTool() {
         placeholder="Type or paste your text here..."
         className="w-full rounded-xl border border-zinc-200 bg-white p-4 text-sm leading-relaxed outline-none focus:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900"
       />
+
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => setText('')}
+          disabled={!text}
+          className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium disabled:opacity-40 dark:border-zinc-700"
+        >
+          Clear
+        </button>
+      </div>
 
       {stats.topWords.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs">

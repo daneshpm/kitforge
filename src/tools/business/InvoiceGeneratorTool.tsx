@@ -29,6 +29,9 @@ export default function InvoiceGeneratorTool() {
   const tax = (discounted * taxRate) / 100;
   const total = discounted + tax;
 
+  const money = (n: number) =>
+    `${currency}${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
   const updateItem = (idx: number, patch: Partial<LineItem>) => {
     setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
   };
@@ -75,7 +78,7 @@ export default function InvoiceGeneratorTool() {
       </div>
 
       {/* Printable Document */}
-      <div className="mx-auto max-w-4xl rounded-2xl border border-zinc-200 bg-white p-8 text-zinc-900 shadow-xs dark:border-zinc-800">
+      <div className="mx-auto max-w-4xl rounded-2xl border border-zinc-200 bg-white p-8 text-zinc-900 shadow-xs dark:border-zinc-800 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-200 pb-6">
           <div>
             <h2 className="text-2xl font-bold tracking-tight text-indigo-600">{docType}</h2>
@@ -84,13 +87,13 @@ export default function InvoiceGeneratorTool() {
                 type="text"
                 value={fromName}
                 onChange={(e) => setFromName(e.target.value)}
-                className="block font-semibold text-zinc-900 outline-none focus:underline"
+                className="block w-64 max-w-full font-semibold text-zinc-900 outline-none focus:underline"
               />
               <input
                 type="text"
                 value={fromEmail}
                 onChange={(e) => setFromEmail(e.target.value)}
-                className="block text-zinc-500 outline-none focus:underline"
+                className="block w-64 max-w-full text-zinc-500 outline-none focus:underline"
               />
             </div>
           </div>
@@ -173,13 +176,13 @@ export default function InvoiceGeneratorTool() {
                   />
                 </td>
                 <td className="py-2 pr-2 text-right font-medium">
-                  {currency}
-                  {(item.qty * item.rate).toFixed(2)}
+                  {money(item.qty * item.rate)}
                 </td>
                 <td className="no-print text-right">
                   <button
                     type="button"
                     onClick={() => setItems(items.filter((_, i) => i !== idx))}
+                    aria-label="Remove line item"
                     className="p-1 text-zinc-400 hover:text-red-500"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -203,8 +206,7 @@ export default function InvoiceGeneratorTool() {
           <div className="flex w-64 justify-between">
             <span className="text-zinc-500">Subtotal</span>
             <span>
-              {currency}
-              {subtotal.toFixed(2)}
+              {money(subtotal)}
             </span>
           </div>
           <div className="flex w-64 items-center justify-between">
@@ -213,7 +215,7 @@ export default function InvoiceGeneratorTool() {
               type="number"
               min={0}
               value={discount}
-              onChange={(e) => setDiscount(Number(e.target.value) || 0)}
+              onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))}
               className="w-20 rounded border border-zinc-200 px-1.5 py-0.5 text-right"
             />
           </div>
@@ -224,15 +226,18 @@ export default function InvoiceGeneratorTool() {
               min={0}
               max={100}
               value={taxRate}
-              onChange={(e) => setTaxRate(Number(e.target.value) || 0)}
+              onChange={(e) => setTaxRate(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
               className="w-20 rounded border border-zinc-200 px-1.5 py-0.5 text-right"
             />
+          </div>
+          <div className="flex w-64 justify-between">
+            <span className="text-zinc-500">Tax amount</span>
+            <span>{money(tax)}</span>
           </div>
           <div className="flex w-64 justify-between border-t border-zinc-200 pt-2 text-base font-bold">
             <span>Total</span>
             <span className="text-indigo-600">
-              {currency}
-              {total.toFixed(2)}
+              {money(total)}
             </span>
           </div>
         </div>

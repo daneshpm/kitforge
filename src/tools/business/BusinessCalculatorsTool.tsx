@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Trash2 } from 'lucide-react';
 import { downloadText } from '../../utils/fileUtils';
 
 export default function BusinessCalculatorsTool() {
@@ -19,8 +19,19 @@ export default function BusinessCalculatorsTool() {
   const totalWithTax = price * (1 + taxPct / 100);
   const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
 
+  const today = () => new Date().toISOString().slice(0, 10);
+  const csvCell = (v: string | number) => {
+    const t = String(v);
+    return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+
   const exportExpenses = () => {
-    const csv = ['Date,Category,Amount', ...expenses.map((e) => `${e.date},${e.category},${e.amount}`)].join('\n');
+    if (expenses.length === 0) return;
+    const csv = [
+      'Date,Category,Amount',
+      ...expenses.map((e) => [e.date, e.category, e.amount].map(csvCell).join(',')),
+      `Total,,${totalExpenses}`,
+    ].join('\n');
     downloadText(csv, 'expense-report.csv', 'text/csv');
   };
 
@@ -74,7 +85,7 @@ export default function BusinessCalculatorsTool() {
               ['Profit / Unit', `$${profit.toFixed(2)}`],
               ['Gross Margin', `${marginPct.toFixed(1)}%`],
               ['Markup', `${markupPct.toFixed(1)}%`],
-              ['Break-Even Units', Number.isFinite(breakEvenUnits) ? `${breakEvenUnits} units` : 'N/A'],
+              ['Break-Even Units', Number.isFinite(breakEvenUnits) ? `${breakEvenUnits} units` : 'N/A (price must exceed cost)'],
               ['Price + Tax', `$${totalWithTax.toFixed(2)}`],
             ].map(([k, v]) => (
               <div key={k} className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-800/60">
@@ -92,6 +103,7 @@ export default function BusinessCalculatorsTool() {
             <button
               type="button"
               onClick={exportExpenses}
+              disabled={expenses.length === 0}
               className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
             >
               <Download className="h-3.5 w-3.5" />
@@ -101,7 +113,7 @@ export default function BusinessCalculatorsTool() {
 
           <div className="space-y-2">
             {expenses.map((exp, idx) => (
-              <div key={idx} className="grid grid-cols-3 gap-2">
+              <div key={idx} className="grid grid-cols-[1fr_1fr_5.5rem_auto] items-center gap-2">
                 <input
                   type="date"
                   value={exp.date}
@@ -126,13 +138,22 @@ export default function BusinessCalculatorsTool() {
                   }
                   className="rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-800"
                 />
+                <button
+                  type="button"
+                  onClick={() => setExpenses(expenses.filter((_, i) => i !== idx))}
+                  aria-label="Remove expense"
+                  className="rounded p-1 text-zinc-400 hover:text-red-500"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
               </div>
             ))}
+            {expenses.length === 0 && <p className="text-xs text-zinc-500">No expenses yet. Add one below.</p>}
           </div>
 
           <button
             type="button"
-            onClick={() => setExpenses([...expenses, { date: '2026-12-09', category: 'Travel', amount: 85 }])}
+            onClick={() => setExpenses([...expenses, { date: today(), category: 'Expense', amount: 0 }])}
             className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
           >
             + Add Expense

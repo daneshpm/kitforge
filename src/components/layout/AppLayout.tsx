@@ -175,6 +175,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
               <FooterCol title="Explore">
                 <Link to="/">Home</Link>
                 <Link to="/directory">All tools</Link>
+                <Link to="/guides">Guides</Link>
                 <Link to="/#recent">Recent &amp; favorites</Link>
                 <Link to="/settings">Settings &amp; data</Link>
               </FooterCol>

@@ -129,7 +129,7 @@ const CORE: Record<string, HowTo> = {
     ],
   },
   'qr-generator': {
-    steps: ['Choose the content type: URL, text or Wi-Fi.', 'Enter your content and adjust colours and size.', 'Download the QR code as PNG or SVG.'],
+    steps: ['Type or paste your URL or text into the box (a Wi-Fi payload such as WIFI:T:WPA;S:Name;P:Password;; also works).', 'Adjust the size, margin, error correction and colours.', 'Download the QR code as PNG or SVG.'],
     faq: [
       { q: 'Do these QR codes expire?', a: 'No. The code simply encodes your text, so it works forever and needs no account.' },
       { q: 'Which format should I download?', a: 'Use SVG for print because it scales without blurring, and PNG for web and social posts.' },

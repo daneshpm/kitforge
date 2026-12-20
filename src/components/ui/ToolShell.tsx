@@ -6,6 +6,7 @@ import { getCategoryById, getRelatedTools } from '../../registry/tools';
 import type { ToolDefinition } from '../../types/tool';
 import { IconTile, ToolRow } from './ToolCard';
 import { HOWTO } from '../../content/howto';
+import { GUIDES } from '../../content/guides';
 
 interface ToolShellProps {
   tool: ToolDefinition;
@@ -18,6 +19,7 @@ export function ToolShell({ tool, children }: ToolShellProps) {
   const related = getRelatedTools(tool, 4);
   const fav = isFavorite(tool.id);
   const howto = HOWTO[tool.id];
+  const guide = GUIDES.find((g) => g.toolIds[0] === tool.id) ?? GUIDES.find((g) => g.toolIds.includes(tool.id));
 
   useEffect(() => {
     recordToolVisit(tool.id);
@@ -119,6 +121,15 @@ export function ToolShell({ tool, children }: ToolShellProps) {
             </dl>
           </div>
         </section>
+      )}
+
+      {guide && (
+        <p className="no-print text-sm text-zinc-600 dark:text-zinc-400">
+          Read the guide:{' '}
+          <Link to={`/guides/${guide.slug}`} className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+            {guide.h1}
+          </Link>
+        </p>
       )}
 
       {/* Related Tools */}

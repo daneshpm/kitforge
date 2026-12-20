@@ -10,6 +10,8 @@ const CategoryPage = lazy(() => import('./pages/CategoryPage'));
 const DirectoryPage = lazy(() => import('./pages/DirectoryPage'));
 const ToolPage = lazy(() => import('./pages/ToolPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const GuidesIndexPage = lazy(() => import('./pages/GuidesPage').then((m) => ({ default: m.GuidesIndexPage })));
+const GuidePage = lazy(() => import('./pages/GuidesPage').then((m) => ({ default: m.GuidePage })));
 const InfoPage = lazy(() => import('./pages/InfoPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
@@ -26,6 +28,8 @@ export default function App() {
                 <Route path="/directory" element={<DirectoryPage />} />
                 <Route path="/tool/:toolId" element={<ToolPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/guides" element={<GuidesIndexPage />} />
+                <Route path="/guides/:slug" element={<GuidePage />} />
                 <Route path="/about" element={<InfoPage page="about" />} />
                 <Route path="/privacy" element={<InfoPage page="privacy" />} />
                 <Route path="/terms" element={<InfoPage page="terms" />} />

@@ -39,7 +39,7 @@ export const TOOL_SEO: Record<string, { title: string; desc: string }> = {
   'timestamp-converter': { title: 'Unix Timestamp Converter — Epoch to Date Online', desc: 'Convert Unix timestamps to readable dates and back, in UTC and local time. Free.' },
   'diff-checker': { title: 'Text Diff Checker — Compare Two Texts Online Free', desc: 'Compare two pieces of text and see additions and removals highlighted. Free and private.' },
   'csv-studio': { title: 'CSV Viewer & Editor Online — Clean & Deduplicate CSV', desc: 'Open, filter, edit and deduplicate CSV files in your browser. Free, no upload.' },
-  'qr-generator': { title: 'QR Code Generator Free — No Expiry, Download PNG & SVG', desc: 'Create QR codes for URLs, text and Wi-Fi with custom colours. Free, never expires, no signup.' },
+  'qr-generator': { title: 'QR Code Generator Free — No Expiry, Download PNG & SVG', desc: 'Create QR codes for links, text and Wi-Fi payloads with custom colours. Free, never expires, no signup.' },
   'password-generator': { title: 'Strong Password Generator — Random & Secure, Free', desc: 'Generate strong random passwords with the length and characters you choose. Made locally in your browser.' },
   'word-counter': { title: 'Word Counter — Count Words, Characters & Reading Time', desc: 'Live word, character, sentence and paragraph counts with reading-time estimate. Free.' },
   'markdown-editor': { title: 'Markdown Editor Online — Live Preview & Export', desc: 'Write Markdown with live preview and export to .md or HTML. Free and private.' },

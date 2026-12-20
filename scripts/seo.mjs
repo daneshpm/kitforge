@@ -16,6 +16,7 @@ const server = await createServer({ server: { middlewareMode: true }, appType: '
 const mod = await server.ssrLoadModule('/src/registry/tools.ts');
 const { HOWTO } = await server.ssrLoadModule('/src/content/howto.ts');
 const { TOOL_SEO, CATEGORY_SEO } = await server.ssrLoadModule('/src/content/seo.ts');
+const { GUIDES, GUIDES_UPDATED } = await server.ssrLoadModule('/src/content/guides.ts');
 const { TOOLS_REGISTRY: tools, TOOL_CATEGORIES: cats } = mod;
 await server.close();
 
@@ -71,6 +72,7 @@ page({
   body: 'Compress images, merge PDFs, format JSON, generate QR codes and more. Nothing is uploaded.',
   extra:
     `<h2>Tool categories</h2>${list(cats.map((c) => link('/category/' + c.id, c.name + ' tools') + ' — ' + esc(c.description)))}` +
+    `<h2>Guides</h2><p>${link('/guides', 'How-to guides for PDFs, images, JSON and more')}</p>` +
     `<h2>Popular tools</h2>${list(tools.filter((t) => t.popular).map((t) => link(t.route, (TOOL_SEO[t.id]?.title.split(' — ')[0]) || t.name)))}`,
 });
 
@@ -132,6 +134,42 @@ for (const t of tools) {
     body: `${desc} Runs locally in your browser.`,
     extra,
     faqLd,
+  });
+}
+
+const toolName = (id) => tools.find((t) => t.id === id);
+urls.push({ loc: '/guides', pri: '0.8' });
+page({
+  route: '/guides',
+  title: 'Guides: How to Merge PDFs, Compress Images, Format JSON & More | KitForge',
+  description: 'Practical how-to guides for PDFs, images, JSON, QR codes and more, each with a free private tool you can use right away.',
+  ld: [{ '@context': 'https://schema.org', '@type': 'CollectionPage', name: 'KitForge guides', url: SITE + '/guides' }, crumbs([['Home', '/'], ['Guides', '/guides']])],
+  h1: 'Guides',
+  body: 'Short, practical how-tos with a free private tool for each.',
+  extra: list(GUIDES.map((g) => link('/guides/' + g.slug, g.h1) + ' — ' + esc(g.description))),
+});
+for (const g of GUIDES) {
+  const route = '/guides/' + g.slug;
+  urls.push({ loc: route, pri: '0.8' });
+  const gt = g.toolIds.map(toolName).filter(Boolean);
+  const html =
+    `<p>${esc(g.intro)}</p>` +
+    `<p>${gt.map((t) => link(t.route, 'Open ' + t.name)).join(' · ')}</p>` +
+    g.sections.map((x) => `<h2>${esc(x.h2)}</h2>${x.body.map((b) => `<p>${esc(b)}</p>`).join('')}${x.list ? list(x.list.map(esc)) : ''}`).join('') +
+    `<h2>Frequently asked questions</h2>${g.faq.map((f) => `<h3>${esc(f.q)}</h3><p>${esc(f.a)}</p>`).join('')}` +
+    `<h2>More guides</h2>${list(GUIDES.filter((o) => o.slug !== g.slug).slice(0, 4).map((o) => link('/guides/' + o.slug, o.h1)))}`;
+  page({
+    route,
+    title: g.title + ' | KitForge',
+    description: g.description,
+    ld: [
+      { '@context': 'https://schema.org', '@type': 'Article', headline: g.h1, description: g.description, dateModified: GUIDES_UPDATED, datePublished: GUIDES_UPDATED, mainEntityOfPage: SITE + route, image: OG_IMAGE, author: { '@type': 'Organization', name: 'KitForge' }, publisher: { '@type': 'Organization', name: 'KitForge' } },
+      crumbs([['Home', '/'], ['Guides', '/guides'], [g.h1, route]]),
+    ],
+    h1: g.h1,
+    body: '',
+    extra: html,
+    faqLd: { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: g.faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) },
   });
 }
 

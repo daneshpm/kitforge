@@ -1,0 +1,115 @@
+// Post-build SEO step: writes a unique, crawlable index.html for every route
+// (title, description, canonical, Open Graph, JSON-LD), plus sitemap.xml and robots.txt.
+// Usage: SITE_URL=https://yourdomain.com node scripts/seo.mjs   (run after `vite build`)
+import { createServer } from 'vite';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const SITE = (process.env.SITE_URL || 'https://kitforge.nirmaansolutions.in').replace(/\/$/, '');
+const dist = path.resolve('dist');
+const template = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+
+const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+const mod = await server.ssrLoadModule('/src/registry/tools.ts');
+const { TOOLS_REGISTRY: tools, TOOL_CATEGORIES: cats } = mod;
+await server.close();
+
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const catName = Object.fromEntries(cats.map((c) => [c.id, c.name]));
+
+function page({ route, title, description, ld, h1, body }) {
+  const url = SITE + route;
+  const meta = `
+    <title>${esc(title)}</title>
+    <meta name="description" content="${esc(description)}" />
+    <link rel="canonical" href="${url}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="KitForge" />
+    <meta property="og:url" content="${url}" />
+    <meta property="og:title" content="${esc(title)}" />
+    <meta property="og:description" content="${esc(description)}" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="${esc(title)}" />
+    <meta name="twitter:description" content="${esc(description)}" />
+    <script type="application/ld+json">${JSON.stringify(ld)}</script>`;
+  let html = template
+    .replace(/<title>.*?<\/title>/s, '')
+    .replace(/<meta name="description"[^>]*>\s*/s, '')
+    .replace(/<meta property="og:title"[^>]*>\s*/s, '')
+    .replace(/<meta property="og:description"[^>]*>\s*/s, '')
+    .replace(/<meta property="og:type"[^>]*>\s*/s, '')
+    .replace(/<meta name="twitter:(card|title|description)"[^>]*>\s*/gs, '')
+    .replace('</head>', `${meta}\n  </head>`);
+  // Crawlable fallback content; React replaces it on mount.
+  html = html.replace('<div id="root"></div>', `<div id="root"><main><h1>${esc(h1)}</h1><p>${esc(body)}</p></main></div>`);
+  const dir = route === '/' ? dist : path.join(dist, route);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'index.html'), html);
+}
+
+const urls = [{ loc: '/', pri: '1.0' }, { loc: '/directory', pri: '0.7' }, ...['about', 'privacy', 'terms', 'contact'].map((p) => ({ loc: '/' + p, pri: '0.3' }))];
+
+page({
+  route: '/',
+  title: 'KitForge — 320 Free Online Tools That Run in Your Browser (No Uploads)',
+  description:
+    'Free PDF, image, developer, text, data and design tools. 320 utilities that run 100% in your browser — your files never leave your device. No signup.',
+  ld: { '@context': 'https://schema.org', '@type': 'WebSite', name: 'KitForge', url: SITE, description: 'Free privacy-first browser tools.' },
+  h1: 'KitForge — free online tools that run in your browser',
+  body: 'Compress images, merge PDFs, format JSON, generate QR codes and more. Nothing is uploaded.',
+});
+
+page({
+  route: '/directory',
+  title: 'All Tools — KitForge Free Online Tool Directory',
+  description: `Browse all ${tools.length} free KitForge tools by category: images, PDF, developer, data, text, design and more. Private, in-browser, no signup.`,
+  ld: { '@context': 'https://schema.org', '@type': 'CollectionPage', name: 'KitForge tool directory', url: SITE + '/directory' },
+  h1: 'All KitForge tools',
+  body: tools.map((t) => t.name).join(', '),
+});
+
+for (const c of cats) {
+  const route = `/category/${c.id}`;
+  const inCat = tools.filter((t) => t.category === c.id);
+  urls.push({ loc: route, pri: '0.8' });
+  page({
+    route,
+    title: `Free Online ${c.name} Tools — KitForge`,
+    description: `${c.description} ${inCat.length} free ${c.name.toLowerCase()} tools that run in your browser — private, no uploads, no signup.`,
+    ld: { '@context': 'https://schema.org', '@type': 'CollectionPage', name: `${c.name} tools`, url: SITE + route },
+    h1: `${c.name} tools`,
+    body: inCat.map((t) => t.name).join(', '),
+  });
+}
+
+for (const t of tools) {
+  urls.push({ loc: t.route, pri: t.popular || t.featured ? '0.9' : '0.6' });
+  const desc = t.description.replace(/\s+/g, ' ').trim();
+  page({
+    route: t.route,
+    title: `${t.name} — Free Online ${catName[t.category]} Tool | KitForge`,
+    description: `${desc} Free, runs in your browser, files never uploaded.`.slice(0, 300),
+    ld: {
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: t.name,
+      description: desc,
+      url: SITE + t.route,
+      applicationCategory: 'UtilitiesApplication',
+      operatingSystem: 'Any (web browser)',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    },
+    h1: t.name,
+    body: `${desc} Runs locally in your browser.`,
+  });
+}
+
+const today = new Date().toISOString().slice(0, 10);
+fs.writeFileSync(
+  path.join(dist, 'sitemap.xml'),
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+    urls.map((u) => `  <url><loc>${SITE}${u.loc}</loc><lastmod>${today}</lastmod><priority>${u.pri}</priority></url>`).join('\n') +
+    `\n</urlset>\n`,
+);
+fs.writeFileSync(path.join(dist, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${SITE}/sitemap.xml\n`);
+console.log(`SEO: ${urls.length} pages + sitemap.xml written for ${SITE}`);

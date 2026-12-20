@@ -186,7 +186,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 ))}
               </FooterCol>
               <FooterCol title="Trust">
-                <Link to="/#privacy">How privacy works</Link>
+                <Link to="/privacy">Privacy policy</Link>
+                <Link to="/terms">Terms of use</Link>
+                <Link to="/about">About</Link>
+                <Link to="/contact">Contact</Link>
                 <Link to="/#faq">FAQ</Link>
                 <span>Works offline once loaded</span>
               </FooterCol>

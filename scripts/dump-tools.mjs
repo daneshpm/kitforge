@@ -1,0 +1,11 @@
+import { createServer } from 'vite';
+import fs from 'node:fs';
+const s = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+const { TOOLS_REGISTRY: T } = await s.ssrLoadModule('/src/registry/tools.ts');
+const { HOWTO } = await s.ssrLoadModule('/src/content/howto.ts');
+await s.close();
+const rest = T.filter((t) => !HOWTO[t.id]);
+const by = {};
+for (const t of rest) (by[t.category] ||= []).push({ id: t.id, name: t.name, description: t.description, tags: t.tags, file: t.acceptsFiles ?? false });
+fs.writeFileSync(process.argv[2], JSON.stringify(by, null, 1));
+console.log(Object.entries(by).map(([k, v]) => `${k}:${v.length}`).join(' '), 'total', rest.length);

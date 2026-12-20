@@ -1,3 +1,10 @@
+import { GROUP1 } from './howto/group1';
+import { GROUP2 } from './howto/group2';
+import { GROUP3 } from './howto/group3';
+import { GROUP4 } from './howto/group4';
+import { GROUP5 } from './howto/group5';
+import { GROUP6 } from './howto/group6';
+
 export interface HowTo {
   steps: string[];
   faq: { q: string; a: string }[];
@@ -8,7 +15,7 @@ const PRIVACY_Q = (what: string) => ({
   a: `No. Everything happens inside your browser on your own device. Your ${what} is never sent to a server, which also means it keeps working with a slow or offline connection once the page has loaded.`,
 });
 
-export const HOWTO: Record<string, HowTo> = {
+const CORE: Record<string, HowTo> = {
   'image-compressor': {
     steps: [
       'Drop one or more PNG, JPEG or WebP images onto the tool, or click to browse.',
@@ -175,3 +182,5 @@ export const HOWTO: Record<string, HowTo> = {
     ],
   },
 };
+
+export const HOWTO: Record<string, HowTo> = { ...GROUP1, ...GROUP2, ...GROUP3, ...GROUP4, ...GROUP5, ...GROUP6, ...CORE };

@@ -149,3 +149,15 @@
   .kf-page, .kf-fade, .kf-drawer, .kf-pop-in, .kf-skeleton::after { animation: none !important; }
   .kf-collapse { transition: none !important; }
 }
+
+/* Touch screens: enlarge tiny inline links/buttons to a comfortable tap size. */
+@media (pointer: coarse) {
+  nav[aria-label="Breadcrumb"] a,
+  main button.underline,
+  main a.underline {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding-inline: 4px;
+  }
+}

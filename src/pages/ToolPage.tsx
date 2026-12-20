@@ -6,11 +6,13 @@ import { ErrorBoundary } from '../components/ui/ErrorBoundary';
 import { ToolSkeleton } from '../components/layout/PageParts';
 import { ToolShell } from '../components/ui/ToolShell';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { TOOL_SEO } from '../content/seo';
 
 export default function ToolPage() {
   const { toolId } = useParams<{ toolId: string }>();
   const tool = getToolById(toolId ?? '');
-  useDocumentTitle(tool ? tool.name : 'Tool not found');
+  const seo = tool ? TOOL_SEO[tool.id] : undefined;
+  useDocumentTitle(seo ? `${seo.title} | KitForge` : tool ? tool.name : 'Tool not found', !!seo);
 
   if (!tool) {
     return (

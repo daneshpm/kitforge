@@ -7,13 +7,17 @@ import { DynamicIcon } from '../components/ui/IconMap';
 import { ToolCard } from '../components/ui/ToolCard';
 import { EmptyState, PageHeader, SearchField } from '../components/layout/PageParts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { CATEGORY_SEO } from '../content/seo';
 
 export default function CategoryPage() {
   const { categoryId } = useParams<{ categoryId: string }>();
   const [filter, setFilter] = useState('');
 
   const category = getCategoryById(categoryId ?? '');
-  useDocumentTitle(category ? `${category.name} tools` : 'Category not found');
+  useDocumentTitle(
+    category ? (CATEGORY_SEO[category.id] ? `${CATEGORY_SEO[category.id].title} | KitForge` : `${category.name} tools`) : 'Category not found',
+    !!(category && CATEGORY_SEO[category.id]),
+  );
   const tools = useMemo(() => (category ? getToolsByCategory(category.id as CategoryId) : []), [category]);
 
   const q = filter.trim();
@@ -62,6 +66,10 @@ export default function CategoryPage() {
           className="w-full sm:w-64"
         />
       </PageHeader>
+
+      {CATEGORY_SEO[category.id] && (
+        <p className="max-w-3xl text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{CATEGORY_SEO[category.id].intro}</p>
+      )}
 
       <div className="kf-scroll-x -mx-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0" aria-label="Other categories">
         {TOOL_CATEGORIES.map((c) => (

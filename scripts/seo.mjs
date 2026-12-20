@@ -15,11 +15,16 @@ const template = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
 const mod = await server.ssrLoadModule('/src/registry/tools.ts');
 const { HOWTO } = await server.ssrLoadModule('/src/content/howto.ts');
+const { TOOL_SEO, CATEGORY_SEO } = await server.ssrLoadModule('/src/content/seo.ts');
 const { TOOLS_REGISTRY: tools, TOOL_CATEGORIES: cats } = mod;
 await server.close();
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const link = (href, text) => `<a href="${href}">${esc(text)}</a>`;
+const list = (items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
 const catName = Object.fromEntries(cats.map((c) => [c.id, c.name]));
+
+const crumbs = (items) => ({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: items.map(([name, p], i) => ({ '@type': 'ListItem', position: i + 1, name, item: SITE + p })) });
 
 function page({ route, title, description, ld, h1, body, extra = '', faqLd = null }) {
   const url = SITE + route;
@@ -37,7 +42,7 @@ function page({ route, title, description, ld, h1, body, extra = '', faqLd = nul
     <meta name="twitter:image" content="${OG_IMAGE}" />
     <meta name="twitter:title" content="${esc(title)}" />
     <meta name="twitter:description" content="${esc(description)}" />
-    <script type="application/ld+json">${JSON.stringify(ld)}</script>${faqLd ? `\n    <script type="application/ld+json">${JSON.stringify(faqLd)}</script>` : ''}`;
+    ${(Array.isArray(ld) ? ld : [ld]).map((o) => `<script type="application/ld+json">${JSON.stringify(o)}</script>`).join('\n    ')}${faqLd ? `\n    <script type="application/ld+json">${JSON.stringify(faqLd)}</script>` : ''}`;
   let html = template
     .replace(/<title>.*?<\/title>/s, '')
     .replace(/<meta name="description"[^>]*>\s*/s, '')
@@ -64,6 +69,9 @@ page({
   ld: { '@context': 'https://schema.org', '@type': 'WebSite', name: 'KitForge', url: SITE, description: 'Free privacy-first browser tools.' },
   h1: 'KitForge — free online tools that run in your browser',
   body: 'Compress images, merge PDFs, format JSON, generate QR codes and more. Nothing is uploaded.',
+  extra:
+    `<h2>Tool categories</h2>${list(cats.map((c) => link('/category/' + c.id, c.name + ' tools') + ' — ' + esc(c.description)))}` +
+    `<h2>Popular tools</h2>${list(tools.filter((t) => t.popular).map((t) => link(t.route, (TOOL_SEO[t.id]?.title.split(' — ')[0]) || t.name)))}`,
 });
 
 page({
@@ -72,7 +80,8 @@ page({
   description: `Browse all ${tools.length} free KitForge tools by category: images, PDF, developer, data, text, design and more. Private, in-browser, no signup.`,
   ld: { '@context': 'https://schema.org', '@type': 'CollectionPage', name: 'KitForge tool directory', url: SITE + '/directory' },
   h1: 'All KitForge tools',
-  body: tools.map((t) => t.name).join(', '),
+  body: 'Every KitForge tool, grouped by category.',
+  extra: cats.map((c) => `<h2>${esc(c.name)}</h2>${list(tools.filter((t) => t.category === c.id).map((t) => link(t.route, t.name)))}`).join(''),
 });
 
 for (const c of cats) {
@@ -81,11 +90,15 @@ for (const c of cats) {
   urls.push({ loc: route, pri: '0.8' });
   page({
     route,
-    title: `Free Online ${c.name} Tools — KitForge`,
-    description: `${c.description} ${inCat.length} free ${c.name.toLowerCase()} tools that run in your browser — private, no uploads, no signup.`,
-    ld: { '@context': 'https://schema.org', '@type': 'CollectionPage', name: `${c.name} tools`, url: SITE + route },
+    title: (CATEGORY_SEO[c.id]?.title || `Free Online ${c.name} Tools`) + ' | KitForge',
+    description: CATEGORY_SEO[c.id]?.desc || `${c.description} ${inCat.length} free ${c.name.toLowerCase()} tools that run in your browser — private, no uploads, no signup.`,
+    ld: [
+      { '@context': 'https://schema.org', '@type': 'CollectionPage', name: `${c.name} tools`, url: SITE + route },
+      crumbs([['Home', '/'], ['All tools', '/directory'], [c.name, route]]),
+    ],
     h1: `${c.name} tools`,
-    body: inCat.map((t) => t.name).join(', '),
+    body: CATEGORY_SEO[c.id]?.intro || c.description,
+    extra: `<h2>All ${esc(c.name)} tools</h2>${list(inCat.map((t) => link(t.route, t.name) + ' — ' + esc(t.description)))}`,
   });
 }
 
@@ -93,15 +106,19 @@ for (const t of tools) {
   urls.push({ loc: t.route, pri: t.popular || t.featured ? '0.9' : '0.6' });
   const desc = t.description.replace(/\s+/g, ' ').trim();
   const h = HOWTO[t.id];
-  const extra = h
+  const rel = tools.filter((x) => x.category === t.category && x.id !== t.id).slice(0, 6);
+  const relHtml = `<h2>Related tools</h2>${list(rel.map((x) => link(x.route, x.name)))}<p>${link('/category/' + t.category, 'All ' + catName[t.category] + ' tools')}</p>`;
+  const seo = TOOL_SEO[t.id];
+  const extra0 = h
     ? `<h2>How to use ${esc(t.name)}</h2><ol>${h.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol><h2>FAQ</h2>${h.faq.map((f) => `<h3>${esc(f.q)}</h3><p>${esc(f.a)}</p>`).join('')}`
     : '';
+  const extra = extra0 + relHtml;
   const faqLd = h ? { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: h.faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) } : null;
   page({
     route: t.route,
-    title: `${t.name} — Free Online ${catName[t.category]} Tool | KitForge`,
-    description: `${desc} Free, runs in your browser, files never uploaded.`.slice(0, 300),
-    ld: {
+    title: (seo ? seo.title : `${t.name} Online — Free, No Upload`) + ' | KitForge',
+    description: seo ? seo.desc : `${desc} Free, runs in your browser, files never uploaded.`.slice(0, 300),
+    ld: [{
       '@context': 'https://schema.org',
       '@type': 'SoftwareApplication',
       name: t.name,
@@ -110,12 +127,22 @@ for (const t of tools) {
       applicationCategory: 'UtilitiesApplication',
       operatingSystem: 'Any (web browser)',
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-    },
+    }, crumbs([['Home', '/'], [catName[t.category], '/category/' + t.category], [t.name, t.route]])],
     h1: t.name,
     body: `${desc} Runs locally in your browser.`,
     extra,
     faqLd,
   });
+}
+
+const INFO = {
+  about: ['About KitForge — Free Private Browser Tools', 'KitForge is a free collection of 320 browser tools that process your files locally. Learn who we are and why nothing is uploaded.', 'About KitForge'],
+  privacy: ['Privacy Policy | KitForge', 'How KitForge handles your data: files are processed in your browser and never uploaded.', 'Privacy Policy'],
+  terms: ['Terms of Use | KitForge', 'Terms of use for the free KitForge online tools.', 'Terms of Use'],
+  contact: ['Contact KitForge', 'Contact the team behind KitForge via Nirmaan Solutions.', 'Contact'],
+};
+for (const [k, [title, description, h1]] of Object.entries(INFO)) {
+  page({ route: '/' + k, title, description, ld: { '@context': 'https://schema.org', '@type': 'WebPage', name: h1, url: SITE + '/' + k }, h1, body: description });
 }
 
 const today = new Date().toISOString().slice(0, 10);

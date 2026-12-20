@@ -749,6 +749,7 @@ export const GROUP5: Record<string, HowTo> = {
       'Enter a frequency between 20 and 20,000 Hz.',
       'Set the volume low first.',
       'Press Play, and Stop when finished.',
+      'To keep the sound, use the download button to save a 5-second WAV file named after the frequency.',
     ],
     faq: [
       { q: 'How do the waveforms sound?', a: 'Sine is smooth and pure, triangle is mellow, square is hollow and buzzy, and sawtooth is bright and sharp.' },

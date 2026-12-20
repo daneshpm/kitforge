@@ -5,6 +5,7 @@ import { useApp } from '../../context/AppContext';
 import { getCategoryById, getRelatedTools } from '../../registry/tools';
 import type { ToolDefinition } from '../../types/tool';
 import { IconTile, ToolRow } from './ToolCard';
+import { HOWTO } from '../../content/howto';
 
 interface ToolShellProps {
   tool: ToolDefinition;
@@ -16,6 +17,7 @@ export function ToolShell({ tool, children }: ToolShellProps) {
   const category = getCategoryById(tool.category);
   const related = getRelatedTools(tool, 4);
   const fav = isFavorite(tool.id);
+  const howto = HOWTO[tool.id];
 
   useEffect(() => {
     recordToolVisit(tool.id);
@@ -94,6 +96,30 @@ export function ToolShell({ tool, children }: ToolShellProps) {
 
       {/* Main Tool Workspace */}
       <section className="min-h-[380px] min-w-0">{children}</section>
+
+      {howto && (
+        <section className="no-print space-y-5 border-t border-zinc-200 pt-6 dark:border-zinc-800">
+          <div>
+            <h2 className="mb-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">How to use {tool.name}</h2>
+            <ol className="list-decimal space-y-1 pl-5 text-sm text-zinc-700 dark:text-zinc-300">
+              {howto.steps.map((st) => (
+                <li key={st}>{st}</li>
+              ))}
+            </ol>
+          </div>
+          <div>
+            <h2 className="mb-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">Frequently asked questions</h2>
+            <dl className="space-y-3 text-sm">
+              {howto.faq.map((f) => (
+                <div key={f.q}>
+                  <dt className="font-medium text-zinc-900 dark:text-zinc-100">{f.q}</dt>
+                  <dd className="mt-0.5 text-zinc-600 dark:text-zinc-400">{f.a}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </section>
+      )}
 
       {/* Related Tools */}
       {related.length > 0 && (

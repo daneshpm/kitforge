@@ -52,8 +52,12 @@ const PAGES: Record<string, { title: string; body: React.ReactNode }> = {
     title: 'Contact',
     body: (
       <p>
-        Found a bug or want a tool added? Email <strong>hello@your-domain.com</strong> (replace with your real address
-        before launch).
+        Found a bug, or want a tool added? KitForge is built by Nirmaan Solutions. Reach us through the contact page on our
+        main site:{' '}
+        <a className="font-medium text-indigo-600 underline dark:text-indigo-400" href="https://nirmaansolutions.in" rel="noopener">
+          nirmaansolutions.in
+        </a>
+        .
       </p>
     ),
   },

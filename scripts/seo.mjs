@@ -5,19 +5,23 @@ import { createServer } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
 
+const CF_TOKEN = process.env.CF_BEACON_TOKEN || ''; // Cloudflare Web Analytics token (optional)
+const OG_IMAGE = `${(process.env.SITE_URL || 'https://kitforge.nirmaansolutions.in').replace(/\/$/, '')}/og-image.png`;
+
 const SITE = (process.env.SITE_URL || 'https://kitforge.nirmaansolutions.in').replace(/\/$/, '');
 const dist = path.resolve('dist');
 const template = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
 const mod = await server.ssrLoadModule('/src/registry/tools.ts');
+const { HOWTO } = await server.ssrLoadModule('/src/content/howto.ts');
 const { TOOLS_REGISTRY: tools, TOOL_CATEGORIES: cats } = mod;
 await server.close();
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const catName = Object.fromEntries(cats.map((c) => [c.id, c.name]));
 
-function page({ route, title, description, ld, h1, body }) {
+function page({ route, title, description, ld, h1, body, extra = '', faqLd = null }) {
   const url = SITE + route;
   const meta = `
     <title>${esc(title)}</title>
@@ -28,10 +32,12 @@ function page({ route, title, description, ld, h1, body }) {
     <meta property="og:url" content="${url}" />
     <meta property="og:title" content="${esc(title)}" />
     <meta property="og:description" content="${esc(description)}" />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:image" content="${OG_IMAGE}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="${OG_IMAGE}" />
     <meta name="twitter:title" content="${esc(title)}" />
     <meta name="twitter:description" content="${esc(description)}" />
-    <script type="application/ld+json">${JSON.stringify(ld)}</script>`;
+    <script type="application/ld+json">${JSON.stringify(ld)}</script>${faqLd ? `\n    <script type="application/ld+json">${JSON.stringify(faqLd)}</script>` : ''}`;
   let html = template
     .replace(/<title>.*?<\/title>/s, '')
     .replace(/<meta name="description"[^>]*>\s*/s, '')
@@ -40,8 +46,9 @@ function page({ route, title, description, ld, h1, body }) {
     .replace(/<meta property="og:type"[^>]*>\s*/s, '')
     .replace(/<meta name="twitter:(card|title|description)"[^>]*>\s*/gs, '')
     .replace('</head>', `${meta}\n  </head>`);
+  if (CF_TOKEN) html = html.replace('</body>', `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "${CF_TOKEN}"}'></script></body>`);
   // Crawlable fallback content; React replaces it on mount.
-  html = html.replace('<div id="root"></div>', `<div id="root"><main><h1>${esc(h1)}</h1><p>${esc(body)}</p></main></div>`);
+  html = html.replace('<div id="root"></div>', `<div id="root"><main><h1>${esc(h1)}</h1><p>${esc(body)}</p>${extra}</main></div>`);
   const dir = route === '/' ? dist : path.join(dist, route);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'index.html'), html);
@@ -85,6 +92,11 @@ for (const c of cats) {
 for (const t of tools) {
   urls.push({ loc: t.route, pri: t.popular || t.featured ? '0.9' : '0.6' });
   const desc = t.description.replace(/\s+/g, ' ').trim();
+  const h = HOWTO[t.id];
+  const extra = h
+    ? `<h2>How to use ${esc(t.name)}</h2><ol>${h.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol><h2>FAQ</h2>${h.faq.map((f) => `<h3>${esc(f.q)}</h3><p>${esc(f.a)}</p>`).join('')}`
+    : '';
+  const faqLd = h ? { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: h.faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) } : null;
   page({
     route: t.route,
     title: `${t.name} — Free Online ${catName[t.category]} Tool | KitForge`,
@@ -101,6 +113,8 @@ for (const t of tools) {
     },
     h1: t.name,
     body: `${desc} Runs locally in your browser.`,
+    extra,
+    faqLd,
   });
 }
 

@@ -114,7 +114,9 @@ for (const t of tools) {
   const extra0 = h
     ? `<h2>How to use ${esc(t.name)}</h2><ol>${h.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol><h2>FAQ</h2>${h.faq.map((f) => `<h3>${esc(f.q)}</h3><p>${esc(f.a)}</p>`).join('')}`
     : '';
-  const extra = extra0 + relHtml;
+  const gd = GUIDES.find((g) => g.toolIds[0] === t.id) || GUIDES.find((g) => g.toolIds.includes(t.id));
+  const guideHtml = gd ? `<p>Read the guide: ${link('/guides/' + gd.slug, gd.h1)}</p>` : '';
+  const extra = extra0 + guideHtml + relHtml;
   const faqLd = h ? { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: h.faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) } : null;
   page({
     route: t.route,

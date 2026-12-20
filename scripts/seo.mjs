@@ -5,7 +5,7 @@ import { createServer } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const CF_TOKEN = process.env.CF_BEACON_TOKEN || ''; // Cloudflare Web Analytics token (optional)
+const CF_TOKEN = process.env.CF_BEACON_TOKEN || 'bb304f3024214575aed9efffb7a0ac18'; // Cloudflare Web Analytics token (optional)
 const OG_IMAGE = `${(process.env.SITE_URL || 'https://kitforge.nirmaansolutions.in').replace(/\/$/, '')}/og-image.png`;
 
 const SITE = (process.env.SITE_URL || 'https://kitforge.nirmaansolutions.in').replace(/\/$/, '');
@@ -46,7 +46,7 @@ function page({ route, title, description, ld, h1, body, extra = '', faqLd = nul
     .replace(/<meta property="og:type"[^>]*>\s*/s, '')
     .replace(/<meta name="twitter:(card|title|description)"[^>]*>\s*/gs, '')
     .replace('</head>', `${meta}\n  </head>`);
-  if (CF_TOKEN) html = html.replace('</body>', `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "${CF_TOKEN}"}'></script></body>`);
+  if (CF_TOKEN) html = html.replace('</body>', `<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "${CF_TOKEN}"}'></script></body>`);
   // Crawlable fallback content; React replaces it on mount.
   html = html.replace('<div id="root"></div>', `<div id="root"><main><h1>${esc(h1)}</h1><p>${esc(body)}</p>${extra}</main></div>`);
   const dir = route === '/' ? dist : path.join(dist, route);

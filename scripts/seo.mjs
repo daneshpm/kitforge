@@ -5,7 +5,7 @@ import { createServer } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const CF_TOKEN = process.env.CF_BEACON_TOKEN || 'bb304f3024214575aed9efffb7a0ac18'; // Cloudflare Web Analytics token (optional)
+const CF_TOKEN = process.env.CF_BEACON_TOKEN ?? 'bb304f3024214575aed9efffb7a0ac18'; // Cloudflare Web Analytics token (optional)
 const OG_IMAGE = `${(process.env.SITE_URL || 'https://kitforge.nirmaansolutions.in').replace(/\/$/, '')}/og-image.png`;
 
 const SITE = (process.env.SITE_URL || 'https://kitforge.nirmaansolutions.in').replace(/\/$/, '');
